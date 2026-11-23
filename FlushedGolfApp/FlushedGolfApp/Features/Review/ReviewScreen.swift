@@ -1,0 +1,895 @@
+// MARK: - ReviewScreen.swift
+
+// FlushedGolf - The redesigned review screen: the swing at the screen's full width, tools floating
+// on it, and the findings in a sheet that stays open underneath
+//
+// R2 and R5 of Docs/REDESIGN_PLAN_2026-11-19.md, as drawn on the mock-up canvas (row "Redesign
+// R1", boards A1 to A3, and the R3 review row). The owner accepted it on the phone on 19 Nov 2026
+// and it is the app's only review screen since R5.
+//
+// What it reuses unchanged: the player and analysis (VideoPlayerViewModel), every overlay, the
+// drawing itself (DrawingState, DrawingCanvasView), and today's compare picker and Share sheet.
+
+import AVFoundation
+import FlushedGolfCore
+import SwiftData
+import SwiftUI
+
+// MARK: - ReviewPresenter
+
+/// What the screen has asked to open. The findings sheet is always presented, so everything else
+/// is presented from inside it; the buttons on the video only say what they want.
+@MainActor
+@Observable
+final class ReviewPresenter {
+    var layers = false
+    var share = false
+    var comparePicker = false
+    var compareWith: RecordedSwing?
+    @ObservationIgnored var pendingCompare: RecordedSwing?
+    /// "Film a Swing" from the compare picker, when this is the only swing: the review closes and
+    /// the camera opens
+    var wantsFilm = false
+    var strike = false
+    var tempoTrainer = false
+}
+
+// MARK: - ReviewScreen
+
+struct ReviewScreen: View {
+    let swing: RecordedSwing
+    var animationNamespace: Namespace.ID?
+
+    @State private var viewModel: VideoPlayerViewModel
+    @State private var presenter = ReviewPresenter()
+    @State private var drawingState = DrawingState()
+    @State private var filmstrip = FilmstripThumbnails()
+    @State private var stills = ReviewStills()
+
+    @State private var sheetShown = false
+    /// The video can't be shown: the sheet stays down and the screen says why, then closes
+    @State private var failed = false
+    /// Back was tapped: the sheet is on its way out and must not be put back
+    @State private var closing = false
+    @State private var detent: PresentationDetent = .height(ReviewLayout.restSheetHeight)
+    /// The sheet's top edge on the screen, as it reports it; nil until it has
+    @State private var sheetTop: CGFloat?
+    /// Where that edge is at rest, from the screen's size
+    @State private var restTopSeen: CGFloat = 0
+
+    /// Drawing: the sheet holds the tools, and the video's taps belong to the canvas
+    @State private var isDrawing = false
+    /// The tools step aside a moment after playback starts, and come back when it stops
+    @State private var toolsHidden = false
+    @State private var hideTask: Task<Void, Never>?
+    /// The share of the swing with a measured club head, for the note when it is low
+    @State private var tracked: Double?
+    @State private var noteDismissed = false
+
+    @State private var swingNumber: Int?
+    @State private var showingError = false
+    @State private var reloadTask: Task<Void, Never>?
+    /// "Analyse Again" was chosen here and has not ended
+    @State private var analysingAgain = false
+    /// It ended without a new analysis: the earlier one is still shown
+    @State private var analyseAgainFailed = false
+
+    /// The path is drawn by part of the swing here (blue back, orange down); Layers can switch it
+    /// to speed. Its own setting, so today's review screen keeps its own.
+    @AppStorage("showPhaseMarkers") private var showPhaseMarkers = true
+    @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
+
+    @Environment(\.dismiss) private var dismiss
+    /// With Reduce Motion on, the tools and the sheet change places without sliding
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// For "Film a Swing" from the compare picker; nil where the screen is shown without the app's
+    /// navigation
+    @Environment(AppNavigation.self) private var navigation: AppNavigation?
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.services) private var services
+    @Environment(NavigationRouter.self) private var router: NavigationRouter?
+
+    init(swing: RecordedSwing, namespace: Namespace.ID? = nil) {
+        self.swing = swing
+        self.animationNamespace = namespace
+        _viewModel = State(initialValue: ViewModelStore.shared.getOrCreateViewModel(for: swing))
+    }
+
+    /// 0 with the sheet at rest, 1 once it has risen 60 pt. Only a rise counts: another sheet
+    /// opening over this one moves it down, which is not the golfer pulling it up.
+    private var raise: Double {
+        guard let sheetTop, restTopSeen > 0 else { return 0 }
+        return Double(min(1, max(0, (restTopSeen - sheetTop) / 60)))
+    }
+
+    /// The sheet's lowest height: at rest it grows with the text size, so its two lines are never
+    /// cut, and with a note when there is one; while drawing it is the height of the tools
+    private var restHeight: CGFloat {
+        if isDrawing { return ReviewLayout.drawSheetHeight + 30 * (min(textScale, 1.4) - 1) }
+        let scale = min(textScale, 1.75)
+        return ReviewLayout.restSheetHeight + 130 * (scale - 1) + (sheetNote == nil ? 0 : ReviewLayout.noteHeight * scale)
+    }
+
+    /// Below half the swing with a measured club head, the path is mostly filled in: say so, with
+    /// what to change (the owner's decision, 18 Nov 2026, in place of a "Tracked" number)
+    static let lowTracking = 0.5
+
+    private var trackingNote: String? {
+        // A club that left the picture is said in the findings, with what to change
+        guard viewModel.clubSwing != nil, viewModel.clubLeaving == nil, let tracked, tracked < Self.lowTracking else { return nil }
+        let percent = Int((tracked * 100).rounded())
+        return "The club was followed for only \(percent)% of the swing, so parts of the path are filled in. Film closer or in brighter light."
+    }
+
+    /// With no swing found, why not is the screen's main line, so it stays; any other note can be
+    /// put away
+    private var noteStays: Bool {
+        viewModel.clubSwing == nil
+    }
+
+    /// Putting the note away: not while the swing is being analysed again; a failed "Analyse
+    /// Again" is put away for good; the others as before
+    private var noteDismissal: (() -> Void)? {
+        if analysingAgain { return nil }
+        if analyseAgainFailed { return { analyseAgainFailed = false } }
+        return noteStays ? nil : { noteDismissed = true }
+    }
+
+    /// The note at rest: what the analysis has to say (no swing found and why; not analysed yet),
+    /// or that the club was lost for much of the swing
+    private var sheetNote: String? {
+        if analysingAgain { return ReviewText.analysingAgain }
+        guard !swing.isProcessing else { return nil }
+        if analyseAgainFailed { return ReviewText.analyseAgainFailed }
+        if noteStays { return viewModel.analysisNotice }
+        return noteDismissed ? nil : viewModel.analysisNotice ?? trackingNote
+    }
+
+    var body: some View {
+        // The reader keeps to the safe area so it can report the insets; what it holds fills the screen
+        GeometryReader { geo in
+            let insets = geo.safeAreaInsets
+            let container = CGSize(
+                width: geo.size.width + insets.leading + insets.trailing,
+                height: geo.size.height + insets.top + insets.bottom
+            )
+            // A sheet's height is counted above the bottom safe area
+            let restTop = container.height - restHeight - insets.bottom
+            let top = min(ReviewLayout.sheetTop(reported: sheetTop) ?? restTop, restTop)
+            let frame = ReviewLayout.videoFrame(
+                container: container, sheetTop: top, restTop: restTop, aspect: viewModel.displayAspectRatio
+            )
+            ZStack(alignment: .topLeading) {
+                Design.Palette.ground
+                ReviewVideo(
+                    viewModel: viewModel, drawingState: drawingState, size: frame.size, isDrawing: isDrawing
+                )
+                .offset(x: frame.minX, y: frame.minY)
+                controls(restTop: restTop, safeTop: insets.top, raised: top < restTop - 20)
+            }
+            .frame(width: container.width, height: container.height, alignment: .topLeading)
+            .ignoresSafeArea()
+            .onChange(of: restTop, initial: true) { _, new in restTopSeen = new }
+        }
+        .environment(\.colorScheme, .dark)
+        .navigationTransition(.zoom(sourceID: swing.id, in: animationNamespace ?? Namespace().wrappedValue))
+        .navigationBarHidden(true)
+        .toolbar(.hidden, for: .tabBar)
+        .sheet(isPresented: $sheetShown, onDismiss: {
+            // Back takes the sheet down first; the screen follows once it has gone. A video that
+            // can't be shown takes it down too, and then says so.
+            if closing {
+                dismiss()
+                if presenter.wantsFilm {
+                    // The camera is a cover over everything: it opens once this screen has gone
+                    let navigation = navigation
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        navigation?.startFilming()
+                    }
+                }
+            } else if failed {
+                showingError = true
+            }
+        }) {
+            ReviewSheet(
+                viewModel: viewModel,
+                swing: swing,
+                observations: observations,
+                presenter: presenter,
+                detent: $detent,
+                restDetent: .height(restHeight),
+                raise: raise,
+                isDrawing: isDrawing,
+                note: sheetNote,
+                onDismissNote: noteDismissal,
+                thumbnails: filmstrip.images,
+                stills: stills,
+                showPhaseMarkers: $showPhaseMarkers,
+                drawingState: drawingState,
+                onTop: { sheetTop = $0 }
+            )
+            .presentationDetents(isDrawing ? [.height(restHeight)] : [.height(restHeight), .medium, .large], selection: $detent)
+            .presentationBackgroundInteraction(isDrawing ? .enabled : .enabled(upThrough: .medium))
+            .presentationContentInteraction(.scrolls)
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(Design.Radius.sheet)
+            .presentationBackground(Design.Palette.surface)
+            .interactiveDismissDisabled()
+        }
+        .alert("Could not load this swing", isPresented: $showingError) {
+            Button("OK") { close() }
+        } message: {
+            Text(viewModel.videoFailure ?? "")
+        }
+        .onAppear {
+            router?.hideTabBar = true
+            // The cached view model may have been cleaned up the last time this screen closed
+            viewModel.restorePlaybackIfNeeded()
+            viewModel.play()
+            // Half speed to start with, as today's review screen does
+            viewModel.setPlaybackRate(0.5)
+            detent = .height(restHeight)
+        }
+        .onDisappear {
+            router?.hideTabBar = false
+            viewModel.cleanup()
+        }
+        .task(id: swing.id) {
+            swingNumber = PracticeSessionController.numberToday(of: swing, modelContext: modelContext)
+            // Drawings are saved with the swing after every change
+            drawingState.load(SwingAnnotations.decode(swing.annotationsData))
+            drawingState.onChange = { [swing, modelContext] annotations in
+                swing.annotationsData = SwingAnnotations.encode(annotations)
+                try? modelContext.save()
+            }
+            // The sheet goes up once the screen has arrived: presenting during the push is dropped
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled, !failed { sheetShown = true }
+            await putTheSheetBackIfItWasRefused()
+        }
+        .task(id: viewModel.visibleRange) {
+            guard let range = viewModel.visibleRange else { return }
+            await filmstrip.load(url: swing.videoURL, range: range, count: 6)
+        }
+        .task(id: viewModel.clubSwing) {
+            guard let found = viewModel.clubSwing else { return }
+            await stills.load(url: swing.videoURL, top: found.top.time, impact: found.impact.time)
+        }
+        .task(id: viewModel.sortedFrames.count) {
+            guard let found = viewModel.clubSwing else { return }
+            tracked = StudioMetricsStrip.trackedFraction(
+                frames: viewModel.sortedFrames,
+                start: found.takeaway.time,
+                end: found.impact.time + StudioMetricsStrip.trackedTail
+            )
+        }
+        // The sheet's lowest height changes with a note and with drawing: keep it there
+        .onChange(of: restHeight) { old, new in
+            if isDrawing || detent == .height(old) { detent = .height(new) }
+        }
+        .onChange(of: viewModel.isPlaying, initial: true) { _, playing in
+            hideTask?.cancel()
+            if playing {
+                hideTask = Task {
+                    try? await Task.sleep(for: .seconds(2.5))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.3)) { toolsHidden = true }
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.15)) { toolsHidden = false }
+            }
+        }
+        .onChange(of: swing.isProcessing) { was, now in
+            if was, !now { scheduleReload() }
+        }
+        .onChange(of: swing.poses) { old, new in
+            if old == nil, new != nil, viewModel.poseKeypoints.isEmpty { scheduleReload() }
+        }
+        .onChange(of: swing.metrics) { old, new in
+            if old == nil, new != nil, viewModel.swingMetrics == nil { scheduleReload() }
+        }
+        // Only a video that can't be shown closes the screen. The alert and the sheet can't both be
+        // presented from here, so the sheet comes down first.
+        .onChange(of: viewModel.videoFailure, initial: true) { _, failure in
+            guard failure != nil, !failed else { return }
+            failed = true
+            if sheetShown { sheetShown = false } else { showingError = true }
+        }
+        // "Film a Swing" on the compare picker: once the picker has gone, this screen closes
+        .onChange(of: presenter.comparePicker) { _, shown in
+            if !shown, presenter.wantsFilm { close() }
+        }
+        .onChange(of: sheetShown) { _, shown in
+            guard !shown, !closing, !failed else { return }
+            // The system took the sheet away without being asked (a swipe back that was let
+            // go). The video goes back to full size, and the sheet comes back.
+            sheetTop = nil
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !closing { sheetShown = true }
+            }
+        }
+    }
+
+    // MARK: - On the video
+
+    /// Back, share and more at the top; frame step, speed and the tools at the bottom, above the
+    /// resting sheet. The bottom groups step aside while the sheet is up, and a moment after
+    /// playback starts. While drawing: undo, redo, delete and Done at the top, frame step below.
+    private func controls(restTop: CGFloat, safeTop: CGFloat, raised: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Design.Space.tight) {
+            if isDrawing {
+                HStack(alignment: .top, spacing: Design.Space.tight) {
+                    GlassControlGroup {
+                        drawButton(.undo, "Undo", enabled: drawingState.canUndo) { drawingState.undo() }
+                        drawButton(.redo, "Redo", enabled: drawingState.canRedo) { drawingState.redo() }
+                        drawButton(.delete, "Delete selected drawing", enabled: drawingState.selectedID != nil) { drawingState.deleteSelected() }
+                    }
+                    Spacer()
+                    GlassTextButton(title: "Done") { stopDrawing() }
+                        .accessibilityIdentifier("draw.done")
+                }
+                GlassChip(text: drawingState.hint)
+            } else {
+                HStack(alignment: .top, spacing: Design.Space.tight) {
+                    GlassRoundButton(symbol: .back, label: "Back to swings") { close() }
+                        .accessibilityIdentifier("review.back")
+                    Spacer()
+                    GlassRoundButton(symbol: .share, label: "Share") {
+                        viewModel.pause()
+                        presenter.share = true
+                    }
+                    .accessibilityIdentifier("review.share")
+                    moreMenu
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(alignment: .bottom) {
+                playbackGroup
+                Spacer()
+                if !isDrawing {
+                    GlassToolColumn(tools: tools)
+                }
+            }
+            .opacity(raised || (toolsHidden && !isDrawing) ? 0 : 1)
+            .allowsHitTesting(!(raised || (toolsHidden && !isDrawing)))
+            .animation(.easeOut(duration: 0.15), value: raised)
+        }
+        .padding(.horizontal, Design.Space.margin)
+        .padding(.top, safeTop + 2)
+        .padding(.bottom, 14)
+        .frame(height: max(0, restTop), alignment: .top)
+    }
+
+    private func drawButton(_ symbol: Design.Symbol, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(symbol: symbol)
+                .frame(width: Design.Space.target, height: Design.Space.target)
+                .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+    }
+
+    private func startDrawing() {
+        viewModel.pause()
+        drawingState.isDrawingEnabled = true
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { isDrawing = true }
+    }
+
+    private func stopDrawing() {
+        drawingState.isDrawingEnabled = false
+        drawingState.selectedID = nil
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { isDrawing = false }
+    }
+
+    private var tools: [GlassTool] {
+        var list = [
+            GlassTool(id: "layers", title: "Layers", symbol: .layers) { presenter.layers = true },
+            GlassTool(id: "draw", title: "Draw", symbol: .draw) { startDrawing() },
+        ]
+        if viewModel.clubSwing != nil {
+            list.append(GlassTool(id: "strike", title: "Strike", symbol: .strike) {
+                viewModel.pause()
+                presenter.strike = true
+            })
+        }
+        list.append(GlassTool(id: "compare", title: "Compare", symbol: .compare) {
+            viewModel.pause()
+            presenter.comparePicker = true
+        })
+        return list
+    }
+
+    /// One frame back, one forward, and the speed
+    private var playbackGroup: some View {
+        GlassControlGroup {
+            Button { Task { await viewModel.stepBackward() } } label: {
+                Image(symbol: .stepBack)
+                    .frame(width: Design.Space.target, height: Design.Space.target)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Back one frame")
+            Button { Task { await viewModel.stepForward() } } label: {
+                Image(symbol: .stepForward)
+                    .frame(width: Design.Space.target, height: Design.Space.target)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Forward one frame")
+            if !isDrawing {
+                speedButton
+            }
+        }
+    }
+
+    private var speedButton: some View {
+        Group {
+            Button(action: nextSpeed) {
+                Text(StudioTransport.speedLabel(viewModel.playbackRate))
+                    .font(Design.TextStyle.detailStrong)
+                    .monospacedDigit()
+                    .frame(minWidth: Design.Space.target, minHeight: Design.Space.target)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Playback speed \(StudioTransport.speedLabel(viewModel.playbackRate))")
+            .accessibilityIdentifier("review.speed")
+        }
+    }
+
+    private static let speeds: [Float] = [0.25, 0.5, 0.75, 1.0]
+
+    private func nextSpeed() {
+        let current = viewModel.playbackRate
+        viewModel.setPlaybackRate(Self.speeds.first(where: { $0 > current + 0.001 }) ?? Self.speeds[0])
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// The swing's name, its club, and how it plays
+    private var moreMenu: some View {
+        Menu {
+            Section(menuTitle) {
+                Picker("Club", selection: Binding(
+                    get: { swing.clubCategory },
+                    set: { picked in
+                        guard let picked else { return }
+                        swing.clubCategory = picked
+                        try? modelContext.save()
+                    }
+                )) {
+                    ForEach(SimplifiedClubCategory.allCases, id: \.self) { category in
+                        Text(category.displayName).tag(Optional(category))
+                    }
+                }
+            }
+            Toggle("Loop", isOn: Binding(get: { viewModel.isLooping }, set: { viewModel.isLooping = $0 }))
+            if viewModel.canShowSwingOnly {
+                Button(viewModel.showsWholeClip ? "Show the Swing Only" : "Show the Whole Clip") {
+                    Task { await viewModel.toggleWholeClip() }
+                }
+            }
+            // The analysis changes; a swing keeps the one it was given until it is asked again
+            Section {
+                Button("Analyse Again") { analyseAgain() }
+                    .disabled(swing.isProcessing)
+                    .accessibilityIdentifier("review.analyseAgain")
+            }
+        } label: {
+            GlassRoundLabel(symbol: .more)
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("review.more")
+    }
+
+    /// "Swing 12 · Irons · Today 18:39"
+    private var menuTitle: String {
+        var parts = [swingNumber.map { "Swing \($0)" } ?? "Swing"]
+        if let club = swing.club, !club.isEmpty { parts.append(SwingText.shortClubName(club)) }
+        let calendar = Calendar.current
+        let day: String = if calendar.isDateInToday(swing.recordedAt) {
+            "Today"
+        } else if calendar.isDateInYesterday(swing.recordedAt) {
+            "Yesterday"
+        } else {
+            swing.recordedAt.formatted(.dateTime.day().month(.abbreviated))
+        }
+        parts.append("\(day) \(swing.recordedAt.formatted(date: .omitted, time: .shortened))")
+        return parts.joined(separator: " · ")
+    }
+
+    // MARK: - Data
+
+    /// What this swing shows, from the found swing, the path as drawn and the pose at address
+    private var observations: SwingObservations? {
+        SwingObservations.measure(
+            swing: viewModel.clubSwing,
+            path: viewModel.fullSmoothedTrail.compactMap { point in
+                point.time.map { SwingObservations.PathPoint(position: point.point, time: $0, afterGap: point.afterGap) }
+            },
+            shoulder: viewModel.addressTrailShoulder,
+            addressGrip: viewModel.addressGrip,
+            view: viewModel.detectedCameraView,
+            aspect: viewModel.displayAspectRatio,
+            club: swing.club.flatMap(SimplifiedClubCategory.init(rawValue:)),
+            leaving: viewModel.clubLeaving
+        )
+    }
+
+    /// The system refuses a sheet while something else is being presented from the same place,
+    /// and says nothing. The sheet then reports no place on the screen: take it down, and the
+    /// handler above puts it up again. Three tries, so a real fault can't loop.
+    private func putTheSheetBackIfItWasRefused() async {
+        for _ in 0 ..< 3 {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled, sheetShown, !closing, !failed else { return }
+            if ReviewLayout.sheetTop(reported: sheetTop) != nil { return }
+            sheetShown = false
+            try? await Task.sleep(for: .milliseconds(700))
+        }
+    }
+
+    /// Analyses the swing again from its video. The screen reads the new analysis when the swing
+    /// stops being marked as analysing (`scheduleReload`); if there is none, the earlier one stays
+    /// and a line says so.
+    private func analyseAgain() {
+        guard !analysingAgain, !swing.isProcessing else { return }
+        analysingAgain = true
+        analyseAgainFailed = false
+        noteDismissed = false
+        let processor = services.videoProcessor
+        Task {
+            let outcome = await SwingReanalysis.run(swing, modelContext: modelContext, processor: processor)
+            analysingAgain = false
+            analyseAgainFailed = outcome == .failed
+            if outcome != .gone {
+                UINotificationFeedbackGenerator().notificationOccurred(outcome == .analysed ? .success : .error)
+            }
+        }
+    }
+
+    private func scheduleReload() {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard !Task.isCancelled else { return }
+            viewModel.reloadAnalysisData()
+        }
+    }
+
+    /// The sheet goes first: left up, it would hang over Swings for a moment after the screen had gone
+    private func close() {
+        closing = true
+        if sheetShown {
+            sheetShown = false
+        } else {
+            dismiss()
+        }
+    }
+}
+
+// MARK: - ReviewVideo
+
+/// The video with every overlay on it, at exactly the size it is given. A tap plays or pauses.
+private struct ReviewVideo: View {
+    let viewModel: VideoPlayerViewModel
+    let drawingState: DrawingState
+    let size: CGSize
+    /// The canvas owns every touch while drawing, and new lines snap to the joints and the ball
+    let isDrawing: Bool
+
+    var body: some View {
+        let rect = CGRect(origin: .zero, size: size)
+        ZStack {
+            // The player's own view ignores touches; the tap is on the stack
+            VideoPlayerView(player: viewModel.player)
+
+            if viewModel.showSkeleton {
+                SkeletonOverlayView(
+                    keypoints: viewModel.currentFrameKeypoints,
+                    videoSize: viewModel.overlayVideoSize,
+                    videoRect: rect,
+                    isVisible: true,
+                    orientation: viewModel.videoOrientation,
+                    cacheVersion: viewModel.cacheVersion
+                )
+            }
+            if viewModel.showSpineAngle {
+                SpineAngleOverlayView(keypoints: viewModel.currentFrameKeypoints, videoRect: rect)
+            }
+            if viewModel.showClubTrail {
+                ClubTrailOverlayView(
+                    fullSmoothedTrail: viewModel.fullSmoothedTrail,
+                    currentFrame: viewModel.currentFrameNumber,
+                    currentTime: viewModel.currentTime.seconds,
+                    isPlaying: viewModel.isPlaying,
+                    videoSize: viewModel.videoSize,
+                    videoRect: rect,
+                    isVisible: true,
+                    fadeAfter: viewModel.clubSwing?.impact.time,
+                    // One colouring, by speed, and no marks on it (the owner, 20 Nov 2026)
+                    colorBySpeed: true
+                )
+            }
+            // The swing plane only means something from behind
+            if viewModel.detectedCameraView != .faceOn {
+                AddressShaftLineView(
+                    address: viewModel.clubSwing?.address,
+                    hands: viewModel.clubSwing?.addressHands,
+                    shoulder: viewModel.addressTrailShoulder,
+                    videoSize: viewModel.overlayVideoSize,
+                    videoRect: rect,
+                    isVisible: viewModel.showSwingPlane
+                )
+            }
+            DrawingCanvasView(
+                state: drawingState, videoRect: rect, frameIndex: viewModel.currentFrameNumber,
+                joints: isDrawing ? snapJoints(in: rect) : []
+            )
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+        .contentShape(Rectangle())
+        .gesture(TapGesture().onEnded { viewModel.togglePlayPause() }, isEnabled: !isDrawing)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Swing video")
+        .accessibilityValue(isDrawing ? "Drawing" : viewModel.isPlaying ? "Playing" : "Paused")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint(isDrawing ? "" : "Plays or pauses")
+        .accessibilityIdentifier("review.video")
+    }
+
+    /// What a new line can snap to: the body's joints on this frame, and the ball
+    private func snapJoints(in rect: CGRect) -> [SnapJoint] {
+        var joints = SnapJoint.joints(from: viewModel.currentFrameKeypoints, videoRect: rect)
+        if let ball = viewModel.clubSwing?.address {
+            joints.append(SnapJoint(name: "Ball", point: ball.denormalized(in: rect)))
+        }
+        return joints
+    }
+}
+
+// MARK: - ReviewSheet
+
+/// The sheet under the video: Play and the timeline always; one line of findings at rest; the
+/// findings in full once it is pulled up. Layers, Share, Compare, Strike and the Tempo trainer
+/// open from here, because this sheet is what is on top.
+private struct ReviewSheet: View {
+    @Bindable var viewModel: VideoPlayerViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let swing: RecordedSwing
+    let observations: SwingObservations?
+    @Bindable var presenter: ReviewPresenter
+    @Binding var detent: PresentationDetent
+    let restDetent: PresentationDetent
+    /// 0 at rest, 1 once the sheet has risen 60 pt: the findings come in as it is pulled up
+    let raise: Double
+    /// Drawing: the sheet holds the drawing tools and nothing else
+    let isDrawing: Bool
+    /// Something about this swing's analysis the golfer should know, shown at rest
+    let note: String?
+    /// Nil when the note stays: it is why no swing was found
+    let onDismissNote: (() -> Void)?
+    let thumbnails: [UIImage]
+    let stills: ReviewStills
+    @Binding var showPhaseMarkers: Bool
+    @Bindable var drawingState: DrawingState
+    let onTop: (CGFloat) -> Void
+
+    @State private var scroll = ScrollPosition(edge: .top)
+
+    private var atRest: Bool { detent == restDetent }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if isDrawing {
+                ReviewDrawPanel(drawingState: drawingState)
+                    .padding(.horizontal, Design.Space.margin)
+                    .padding(.top, 24)
+            } else {
+                timelineRow
+                    .padding(.horizontal, Design.Space.margin)
+                    .padding(.top, 22)
+                findings
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .environment(\.colorScheme, .dark)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.frame(in: .global).minY
+        } action: { newTop in
+            onTop(newTop)
+        }
+        .modifier(ReviewSheetPresentations(
+            viewModel: viewModel, swing: swing, presenter: presenter,
+            showPhaseMarkers: $showPhaseMarkers, drawingState: drawingState
+        ))
+    }
+
+    /// One line at rest, with any note above it; the findings in full once pulled up
+    private var findings: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Design.Space.gap) {
+                    if atRest, let note {
+                        DesignNote(text: note, onDismiss: onDismissNote)
+                    }
+                    if let observations {
+                        if atRest {
+                            let written = SwingCoaching.written(for: observations)
+                            ReviewSummaryRow(
+                                finding: ReviewSummary.finding(observations, focus: written.focus),
+                                action: ReviewSummary.action(cue: written.cue, focus: written.focus)
+                            ) {
+                                detent = .medium
+                            }
+                        }
+                        ReviewFindingsContent(observations: observations, stills: stills, isOpen: !atRest, feelCall: swing.feelCall) {
+                            viewModel.pause()
+                            presenter.tempoTrainer = true
+                        }
+                        .padding(.top, atRest ? 24 : 0)
+                        // Under the fold at rest; it must not show through the home indicator's strip
+                        .opacity(atRest ? raise : 1)
+                        .allowsHitTesting(!atRest)
+                        .accessibilityHidden(atRest)
+                    } else {
+                        switch ReviewRest.state(foundSwing: false, isProcessing: swing.isProcessing, hasReadAnalysis: viewModel.hasReadAnalysis) {
+                        case .noSwing:
+                            VStack(alignment: .leading, spacing: 2) {
+                                // The note above says so, with the reason, when there is one
+                                if note == nil {
+                                    Text("No swing was found in this video.")
+                                        .font(Design.TextStyle.detailStrong)
+                                        .foregroundStyle(Design.Palette.text)
+                                }
+                                Text("The whole clip is shown. Tempo and the club path appear once a swing is found.")
+                                    .font(Design.TextStyle.note)
+                                    .foregroundStyle(Design.Palette.secondText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(minHeight: Design.Space.target)
+                            .accessibilityIdentifier("review.noSwing")
+                        case .analysing:
+                            Text("Analysing…")
+                                .font(Design.TextStyle.detail)
+                                .foregroundStyle(Design.Palette.secondText)
+                                .frame(minHeight: Design.Space.target)
+                        case .reading, .findings:
+                            // Nothing is known yet, so nothing is said: the line's space is kept
+                            Color.clear
+                                .frame(height: Design.Space.target)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                .padding(.horizontal, Design.Space.margin)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: atRest)
+            }
+            .scrollDisabled(atRest)
+            .scrollPosition($scroll)
+            // Back at rest the summary is what shows, wherever the findings were scrolled to
+            .onChange(of: atRest) { _, resting in
+                if resting { scroll.scrollTo(edge: .top) }
+            }
+    }
+
+    private var timelineRow: some View {
+        let markers = showPhaseMarkers ? StudioPhaseMarker.markers(for: viewModel) : []
+        return HStack(alignment: .top, spacing: Design.Space.gap) {
+            DesignPlayButton(isPlaying: viewModel.isPlaying) { viewModel.togglePlayPause() }
+                .accessibilityIdentifier("review.play")
+
+            ReviewTimeline(viewModel: viewModel, markers: markers, thumbnails: thumbnails)
+        }
+    }
+}
+
+// MARK: - ReviewSheetPresentations
+
+/// Everything that opens over the review: Layers, Share, the compare picker and Compare, Strike
+/// and the Tempo trainer. They are presented from the findings sheet, because it is what is on top.
+private struct ReviewSheetPresentations: ViewModifier {
+    @Bindable var viewModel: VideoPlayerViewModel
+    let swing: RecordedSwing
+    @Bindable var presenter: ReviewPresenter
+    @Binding var showPhaseMarkers: Bool
+    @Bindable var drawingState: DrawingState
+
+    func body(content: Content) -> some View {
+        content
+        .sheet(isPresented: $presenter.layers) {
+            ReviewLayersSheet(
+                showClubPath: $viewModel.showClubTrail,
+                showBody: $viewModel.showSkeleton,
+                showSwingPlane: $viewModel.showSwingPlane,
+                showSpineAngle: $viewModel.showSpineAngle,
+                showPhaseMarks: $showPhaseMarkers,
+                drawingState: drawingState,
+                hasClubPath: !viewModel.fullSmoothedTrail.isEmpty,
+                hasBody: !viewModel.poseKeypoints.isEmpty,
+                canShowSwingPlane: viewModel.detectedCameraView != .faceOn,
+                hasPhases: !viewModel.keyPhaseFrames.isEmpty,
+                onClose: { presenter.layers = false }
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $presenter.share) {
+            ShareSwingSheet(
+                videoURL: swing.videoURL,
+                analysisResult: {
+                    var result = SwingAnalysisResult(
+                        version: viewModel.cacheVersion,
+                        frames: viewModel.frameCache,
+                        metrics: viewModel.swingMetrics,
+                        ballFlight: viewModel.ballFlight,
+                        shotOutcome: viewModel.shotOutcome,
+                        cameraView: viewModel.detectedCameraView,
+                        validationResult: viewModel.validationResult,
+                        pipelineMetrics: viewModel.pipelineMetrics
+                    )
+                    // The found swing goes with it, or the export draws every club position in the clip
+                    result.clubSwing = viewModel.clubSwing
+                    return result
+                }(),
+                showsClubPath: viewModel.showClubTrail,
+                showsBody: viewModel.showSkeleton
+            )
+        }
+        .sheet(isPresented: $presenter.comparePicker, onDismiss: {
+            // Present only after the picker has gone; presenting during its dismissal is dropped
+            if let other = presenter.pendingCompare {
+                presenter.pendingCompare = nil
+                presenter.compareWith = other
+            }
+        }) {
+            CompareSwingPicker(excluding: swing, onPick: { presenter.pendingCompare = $0 }, onFilm: { presenter.wantsFilm = true })
+        }
+        .fullScreenCover(item: $presenter.compareWith) { other in
+            CompareView(primary: swing, secondary: other)
+        }
+        .fullScreenCover(isPresented: $presenter.strike) {
+            if let found = viewModel.clubSwing {
+                ReviewStrikeCover(swing: swing, found: found) { presenter.strike = false }
+            }
+        }
+        .fullScreenCover(isPresented: $presenter.tempoTrainer) {
+            TempoTrainerView()
+        }
+    }
+}
+
+// MARK: - ReviewStrikeCover
+
+/// Today's strike close-up, opened over the review with a way back. Its own screen is redrawn later.
+private struct ReviewStrikeCover: View {
+    let swing: RecordedSwing
+    let found: SwingFinder.Swing
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Design.Palette.ground.ignoresSafeArea()
+            VStack(spacing: Design.Space.tight) {
+                HStack {
+                    PlainRoundButton(symbol: .close, label: "Close the strike", action: onClose)
+                        .accessibilityIdentifier("review.strike.close")
+                    Spacer()
+                    Text("Strike")
+                        .font(Design.TextStyle.headline)
+                        .foregroundStyle(Design.Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Color.clear.frame(width: Design.Space.target, height: Design.Space.target)
+                }
+                .padding(.horizontal, Design.Space.margin)
+                StrikeSequenceView(
+                    videoURL: swing.videoURL, impact: found.impact.time, ball: found.address,
+                    frameRate: swing.frameRate
+                )
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "GolfClubKeypoints",
+    "source": "MLTraining/Models/golf-club-keypoints-v11/GolfClubKeypoints.mlpackage",
+    "sourceSHA256": "36586fbf3ee5ae6a962294b13a3c5947edbe2e2670c0af60d2134274e1734ea6",
+    "compiledSHA256": "66d6c1895b92b442e245c253d2650b3b540c34af7c0974c6e09f9b3de43e58a8",
+    "compiledWith": "Xcode 27.2 Build version 27B52"
+  }
+]

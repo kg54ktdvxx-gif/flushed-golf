@@ -1,0 +1,1795 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 63;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01119EC4AD58830B5DC66D9D /* StorageCleanupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A447CEBE3ED0798F2B01E85 /* StorageCleanupTests.swift */; };
+		01BAB03BA2234FC4C2D1F0F8 /* AnnotationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28114E91AF21F3B3428CF7BC /* AnnotationTests.swift */; };
+		0298C1FF7ED12812D7BFF9F3 /* ProgressTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C7CB48410376972AE820F93 /* ProgressTabView.swift */; };
+		03E450A85A5001A34F94A41D /* DIServicesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C53F019B2C7D2CB2E74F377B /* DIServicesTests.swift */; };
+		04C2E759A49967F89E904C5F /* GlassLoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E96464C8F709AFD0F3D745E8 /* GlassLoadingView.swift */; };
+		077083B7CEB494FBA9CB0264 /* SwingTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2E379B0D1FD03EC7142B97B /* SwingTiles.swift */; };
+		08783AA6DDAAB5102345F277 /* ErrorAnalysisService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8C0DF74083B59F852B4C0A8 /* ErrorAnalysisService.swift */; };
+		087FAB30E97E81AB1263DB0A /* Annotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5405F4331069965D9077ED25 /* Annotation.swift */; };
+		08A2EA979A5FD57837E9A946 /* FlushedBrand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E0B1D66D7700CA1552EAD17 /* FlushedBrand.swift */; };
+		0DC31FE72CE925A893A3A5D0 /* AnalysisResume.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3910B8D7C8C044785CE9A164 /* AnalysisResume.swift */; };
+		C7E3F5A29B4D4C88A1F2B3E5 /* SwingReanalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A0D3C49F5B4E77B3A8C9DA /* SwingReanalysis.swift */; };
+		0EFCD3F72476102BF9F6981C /* AppTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AF874FA9F0CAAD6D44E15E4 /* AppTypography.swift */; };
+		108BEB9E9FCF4684FCF8B014 /* ClubTrailOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF655E6B68265B4EB0E57FC /* ClubTrailOverlayView.swift */; };
+		10F0FBDDC81DF5EB183F7AA8 /* CaptureProbeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E70731D94962093E031BC0 /* CaptureProbeView.swift */; };
+		122ECF2558473D151082E91D /* TempoTrainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39BD882DFE6AEEAD58A1B5C2 /* TempoTrainerView.swift */; };
+		1236FD3323553175ED6E56D6 /* FlushedSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DE7E723F7519CF0C9CB7DE /* FlushedSchema.swift */; };
+		13E15971FEDD05FBB2B996B9 /* UserPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BB41DECDE2384DCABC6799A /* UserPreferences.swift */; };
+		13F1BB758109DC819A5DFF58 /* LocalizationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0351E82D3CE76E217BCEC892 /* LocalizationManager.swift */; };
+		13FC6AE5E2EDCBDDDC1FB899 /* ReviewFindings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDBC2150310BFA3DB86B3082 /* ReviewFindings.swift */; };
+		15F29176F0300C06B30CC0AD /* PracticeReplayOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5ED028A5D2A87B3810379E /* PracticeReplayOverlay.swift */; };
+		1651420945615E56260B9E64 /* TempoEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75F3C10801B6F5B33744D982 /* TempoEngineTests.swift */; };
+		1947EDC5552E41EC7E5A89C6 /* HomeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 885132C9EE34704EC00C0383 /* HomeBar.swift */; };
+		1A773E534413440E36400C19 /* StoredAnalysisRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24FA84F0EA6ECDE17A93D5CE /* StoredAnalysisRepair.swift */; };
+		B6D2E4F18A3C4B7790E1A2D4 /* NotKeptRecordings.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F9C2B38E4A4D66A2F7B8C9 /* NotKeptRecordings.swift */; };
+		1CA60498BB76E776857DCC46 /* CameraService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1637A1D6217FA6C412C37A23 /* CameraService.swift */; };
+		1D6D82CDB4C2C63AE2861798 /* ActiveLearningSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27DE1550CABB4811C07E9DC /* ActiveLearningSelector.swift */; };
+		20B881FDEEF10FB7AFACF915 /* GlassEffect.swift in Sources */ = {isa = PBXBuildFile; fileRef = A516092B02CFB1656562F04B /* GlassEffect.swift */; };
+		227E2A424BBEA88BE7007245 /* StudioChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADC1431F830FEF492063304 /* StudioChrome.swift */; };
+		2824C8AB2A36B2D0212DBB42 /* VoiceOutputService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 235E33C74A7D87FBC8F5EE39 /* VoiceOutputService.swift */; };
+		2B6A6D86B67CABEDBDD4C188 /* ReviewStrike.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19C313F9369B49CD98F7B8B /* ReviewStrike.swift */; };
+		301F7DD42683F10D46DCEB24 /* InputValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E381C1201F555860F742C3 /* InputValidation.swift */; };
+		3087C74E681A6A64137BD38C /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7527F733B0930936C3B7DE52 /* CompareView.swift */; };
+		327C28E6DA185D8255D72665 /* KeyFrameValidationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A96D7B1026A2ABA4EF5D5FA /* KeyFrameValidationView.swift */; };
+		3352DB8E6EEC22411D3559F2 /* TVDisplayModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA64BB36C969CDAD3FF26CF /* TVDisplayModelTests.swift */; };
+		37EE20C601D655DFD50162A6 /* CaptureProbeRangeSequence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780B1268B9E27BED11D73CE8 /* CaptureProbeRangeSequence.swift */; };
+		38B60FF8B3D5FC7645F10EB6 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
+		38B6C3E29D2C46BE847D4976 /* FlushedGolfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 307F57BE9A0C8EA1A1B17E73 /* FlushedGolfCore */; };
+		3E269B0F1D2973B74F70277B /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D4855B8300470B4260CE6C /* SettingsSheet.swift */; };
+		3FB1E02F5307E3632B70CBC9 /* GroundTruthBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = E35D783094C7843CF402061D /* GroundTruthBrowser.swift */; };
+		3FD862297938351AF978B7F6 /* CompareTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5629C514806C6E39D30CE32 /* CompareTimelineTests.swift */; };
+		40E4862EA098C913D3FD5256 /* BasePage.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF0119A385C67C7DA9E907B /* BasePage.swift */; };
+		40EDB8E3E1A3EDBC76B2E258 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60AA620D6FECB91A3D38BD9 /* ContentView.swift */; };
+		4153B6987275138314F0FEFD /* ServiceContainerProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF4BA76B1D48A0423299B7EB /* ServiceContainerProtocol.swift */; };
+		41587C3C085CBCA563E35915 /* NavigationRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334A0BFE55C0FEC90C9AC0BE /* NavigationRouter.swift */; };
+		42EFB37104ECA7BCB6561701 /* FilmingConditionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50A4D1BB8F10EF58B004F46E /* FilmingConditionsTests.swift */; };
+		44A6ACC7F583D41A9B6F1677 /* PlaybackController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB1203442E2607FC5B7FC841 /* PlaybackController.swift */; };
+		44CD8F3752DCD981B2A2D725 /* ProgressSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7734215DB3ACEE46FE9C12C4 /* ProgressSummaryTests.swift */; };
+		4570E4B953352A56A551E0E6 /* MetadataExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFD5F144D9885F4B78FEB29F /* MetadataExtractor.swift */; };
+		459682097CF556BE30DC8886 /* ReviewTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B88BA822EB7D404CA27A7EF /* ReviewTimeline.swift */; };
+		46DFDC090BC0EFD262AD31A0 /* DesignBars.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F5FAE477F0E66E1464129D /* DesignBars.swift */; };
+		487E65591FE27459237087B4 /* ShippedMediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 621FAA1F4CBFBA3843BC5069 /* ShippedMediaTests.swift */; };
+		4AC73F061A4820F70308980B /* BuildFile in Sources */ = {isa = PBXBuildFile; };
+		4B112879D436CFD66AD5D89E /* RecordedSwing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44335DA2E2D3C1EF5EAE8AA9 /* RecordedSwing.swift */; };
+		4D4FAC7AFCDC6D67C5F51089 /* SkeletonOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 943BDB6283C9D830B198E6EF /* SkeletonOverlayView.swift */; };
+		4D6EA7C623751F2A07FE0FD7 /* DesignTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A90AFA34DC213648C10695A /* DesignTiles.swift */; };
+		4DFC2DD8A290C87D467BB241 /* ValidationFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = F273A7B2029EBCDA20DE4481 /* ValidationFeedback.swift */; };
+		4E855083F53F3ED5D53AE831 /* TrailColorScheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B63DDCCC6266E6DB3F37C638 /* TrailColorScheme.swift */; };
+		4EC735DB2D799538801F865D /* AppLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 655A080019FE7219D8C35383 /* AppLogger.swift */; };
+		4EEE267D24AF66D5C4124850 /* VideoPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C0AAB54D2162B1A2CD0C28 /* VideoPlayerView.swift */; };
+		503387947BD7E8BE4B911896 /* SchemaV2.store in Resources */ = {isa = PBXBuildFile; fileRef = A4C5ED897D9C48CF944FADDC /* SchemaV2.store */; };
+		516E1C154F49D43042185E92 /* OverlayLayoutHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4333489153205BE686FE53CC /* OverlayLayoutHelper.swift */; };
+		51AD81DF76B31EB32D39D48B /* FrameThrottler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 290487A097EC690931C3BFE6 /* FrameThrottler.swift */; };
+		52EA3832F1B225EE3ABAE7F2 /* SwingPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 394EC749DE95E80588FA8C4F /* SwingPreview.swift */; };
+		55B909029B1308EC2C73C29B /* ClubPathSpeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 144E75AB5CA66F22D395F411 /* ClubPathSpeedTests.swift */; };
+		57EBDA4D6008CDCB3892FAB0 /* SwingLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA9C83DD2050201FD23BDEE /* SwingLibraryTests.swift */; };
+		58BF0906354C26A2AE938B64 /* StoredAnalysisRepairTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F8CE141EAAB2A0C5187C5A /* StoredAnalysisRepairTests.swift */; };
+		5A3C49605C2AD47B9D961BAF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 777179AD909765068FF20329 /* PrivacyInfo.xcprivacy */; };
+		5C56066B120DC9032CDCA93B /* ProgressSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 372CC0B07F3F06C17F56EB84 /* ProgressSummary.swift */; };
+		5D4CF9CA3CDA7D9E469135ED /* StudioTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5221FE862A1348056F0B0821 /* StudioTimeline.swift */; };
+		62870C42AC6A77A243FB8AA2 /* VideoPlayerViewModel+FrameAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A93B5915D3866C447EE5AEC /* VideoPlayerViewModel+FrameAccess.swift */; };
+		6353C76863A768CC32CE8B43 /* FlushedGolfUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6EAD40BC65888C125A5B958 /* FlushedGolfUITests.swift */; };
+		6365846A64E53A629729BF0D /* AppColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AAEBDD33804A6D25F4C8272 /* AppColors.swift */; };
+		64682031DB355FCE927E4F40 /* ClubTrailOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEF655E6B68265B4EB0E57FC /* ClubTrailOverlayView.swift */; };
+		649357D8904E0870302E0A3C /* VideoPlayerViewModel+PlaybackControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0028C9E39B47574945CE104E /* VideoPlayerViewModel+PlaybackControl.swift */; };
+		65FEE25A6A0E8FA114DDB424 /* SpineAngleOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E078129B7E358F2838287F83 /* SpineAngleOverlayView.swift */; };
+		68E575250D7925BACE2E90DF /* ValidationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25EFA342B4B4C80452EA8D16 /* ValidationSession.swift */; };
+		6B2ED85507B52732F3180446 /* DefaultManagerLifecycleRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7FDB243FFE7496B30FA154 /* DefaultManagerLifecycleRegistry.swift */; };
+		6BDAF7B4E0A767E8F17024C7 /* CaptureProbeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B501D969637C73F9F1E5779D /* CaptureProbeSession.swift */; };
+		6DAA855B71BD1BEEB0122AFB /* GroundTruthEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30BE327F18DB2DEFA678327F /* GroundTruthEntry.swift */; };
+		6F83801FEC6F5794BC5B3458 /* CompareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FDEF43A87AA9BFBE640D6B2 /* CompareModel.swift */; };
+		71BE43B9C46A5F9C99BEA2DF /* DefaultTimingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94599AE362C1BF4BB7257FB /* DefaultTimingService.swift */; };
+		71EBDC75E4B89C88B5A24053 /* SpineAngleAndSnapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97440B82E613DF6B33923289 /* SpineAngleAndSnapTests.swift */; };
+		7375D493246C8A6855CC986E /* CaptureToAnalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E34C98BF0FFA980698C22D8 /* CaptureToAnalysisTests.swift */; };
+		7605D9A2D50E3F79D06C8550 /* AppSpacing.swift in Sources */ = {isa = PBXBuildFile; fileRef = D19E35A1F5E642D793FA204A /* AppSpacing.swift */; };
+		76A9E437E60E833663A19B44 /* FilmingConditions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73624109ECA61DE255FF0551 /* FilmingConditions.swift */; };
+		784CB7D01305F0C0C0BFBD36 /* ReviewDraw.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97EB2BD605122473A7339958 /* ReviewDraw.swift */; };
+		79A9C0C7062F82F7546D3909 /* VideoProcessingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2EF4BCAE5017DF680CC49C /* VideoProcessingService.swift */; };
+		7A1A5B2E009B2F8E3B76A5B9 /* LegalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB5AAEB3EF880F7117965A22 /* LegalViews.swift */; };
+		7AE5189533E06AF0199A2B3E /* AccessibilityHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37653BAAB4764DA216F83D14 /* AccessibilityHelpers.swift */; };
+		7BE3A87A40E8B38700AD2B96 /* SwingImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA47F1CF1CD711808302AF7E /* SwingImporter.swift */; };
+		7ED25E7E050424ECC8E96C0A /* SnapshotTestHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE69B37D08752A52A1676A62 /* SnapshotTestHelper.swift */; };
+		828BD35B4B4206565EDB311D /* AddressShaftLineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB01A9EFBCE1C2106F591B0 /* AddressShaftLineView.swift */; };
+		83967986BC95298B1090E1FB /* ViewModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92D5BA011E22590A929D03F3 /* ViewModelStore.swift */; };
+		84C97C4665F57F7B177F7E66 /* TempoEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52FE83AD404B220653742B3B /* TempoEngine.swift */; };
+		853E374EB55D254BC1D7D1F8 /* AnalysisCacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 324545BE42E991A248C0BCAE /* AnalysisCacheManager.swift */; };
+		8637E75CEE69E6CBA399D4C5 /* ReviewShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = 112217A43E8E0EA9F41C26DA /* ReviewShare.swift */; };
+		863D02C2AB79AF7E21F7F825 /* OverlayComparisonView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33D4F3EDB2644248A5F5B383 /* OverlayComparisonView.swift */; };
+		8849178C39BA4E86567C7B3C /* GlassErrorBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBB22A49FD75BC37B7D364B7 /* GlassErrorBanner.swift */; };
+		8A976C3EE4F08100CE41D92A /* ComponentSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB1C10B34FD8A976FC3EC2D /* ComponentSnapshotTests.swift */; };
+		8B05D64FEA5DD71F2732FFED /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92385CEF7558428BB4D6DEBF /* ThumbnailCache.swift */; };
+		8B1B5FEEEB2C3DCAF95CA190 /* VideoPlayerViewModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5582F078251B35DDBC178FC6 /* VideoPlayerViewModelTests.swift */; };
+		8D2F1B92EEE3484A81663C4A /* LibraryRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14F237FC5F2345A39D40C06E /* LibraryRecovery.swift */; };
+		8F3CF711729751788C6772EE /* AppBorderRadius.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A3C3ECBED650A310558FBA /* AppBorderRadius.swift */; };
+		9130E2F559744863091A1FD9 /* ViewHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1A86D04B24481FA8A959A4 /* ViewHelpers.swift */; };
+		929BD50AEEA58683C14E076D /* InputValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46703483BC78C5AD0EB23BDD /* InputValidationTests.swift */; };
+		92B8A3F79682B8A04060FACA /* DesignSystemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95797A5BA0977A54B2395E75 /* DesignSystemTests.swift */; };
+		9337F34E2AB30DA3B22AE143 /* DrawingCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08099C2E671B4131D9C38443 /* DrawingCanvas.swift */; };
+		93640CB53956D524FECA2620 /* StudioMetricsStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = B687D7653E311C5F08B66468 /* StudioMetricsStrip.swift */; };
+		95D0117D393F9EF15921F9BE /* ReviewLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9203942A7BA705A5A0382FF /* ReviewLayers.swift */; };
+		97A041266FFD387485FA34BC /* FeedbackBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 315A7862AF68D6940BC4E992 /* FeedbackBar.swift */; };
+		98C4FAC6CF3A6B1DDA5A3EDD /* FlushedGolfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 307F57BE9A0C8EA1A1B17E73 /* FlushedGolfCore */; };
+		9903461CC5BA9BA0C611B054 /* DesignSymbols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69AAC36E8EBADE7F9E8E4536 /* DesignSymbols.swift */; };
+		99094C8D8010E761F9A3F61C /* VideoPlayerViewModel+PhaseDetection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31C0EB574AAA42F4AFAD59CC /* VideoPlayerViewModel+PhaseDetection.swift */; };
+		99E112779F2BD02D7371D54D /* TestFrameDataHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFCD3E0D55F6527D49628D3 /* TestFrameDataHelpers.swift */; };
+		A037058D261E5F5E199705CB /* OverlaySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0652EBE43817A21E4A676820 /* OverlaySettings.swift */; };
+		A1A2DCC8E4D8CD37B6CE5AF0 /* PerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B73D6052B1ADE37328AC8DD4 /* PerformanceTests.swift */; };
+		A3F4BDEF182912C5B6D9EE59 /* FlushedGolfValidatorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 788287B814284F036274686D /* FlushedGolfValidatorApp.swift */; };
+		A599FFC2E2C94A64F1821FB1 /* MemoryPressureHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 48CDD8F2631D6C1E775F568A /* MemoryPressureHandler.swift */; };
+		A649E774CD0D761DEF3A73FD /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 662FCFEC1F6AD10A3CFAB90B /* ButtonStyles.swift */; };
+		A65E79D39311F2228F0CAD81 /* AppColors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AAEBDD33804A6D25F4C8272 /* AppColors.swift */; };
+		A79B82F15C1F18F0776389CC /* VideoPlayerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3D68346737F0A2383E7454 /* VideoPlayerViewModel.swift */; };
+		AA6C700AE770D2BDFD6A0188 /* DesignControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = 925A5855BCE943AE64E7F4E0 /* DesignControls.swift */; };
+		ABBB324C9173DE8F1E19CD7A /* TimingServiceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFE1B446CABA0667EA29F99E /* TimingServiceProtocol.swift */; };
+		AC9C266990D45EB2E10FAA55 /* AppSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E400163A45B3558B4219FF /* AppSettings.swift */; };
+		AD91CF6297E33F146ADAE24D /* SwingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D79777EA096AE29ADC4A8F8 /* SwingsView.swift */; };
+		ADE8026873D03BD12D544317 /* ReviewLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF7C84A3AE8F350D45620D72 /* ReviewLayout.swift */; };
+		AE72D6260461D8645B40003E /* AnalysisResumeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62E14C2D9754056FE0C358F4 /* AnalysisResumeTests.swift */; };
+		F9B2C4D6A07E4F99C4D3E6F8 /* SwingReanalysisTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C3D5E7B18F4A00D5E4F7A9 /* SwingReanalysisTests.swift */; };
+		B14B65830603FF8563C14615 /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C137C48EA7538A1D37E4884 /* WelcomeView.swift */; };
+		B2C3D4E5F6A70829B0C1D2E3 /* DrawingState.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F3A4B5C6D70829E0F1A2B3 /* DrawingState.swift */; };
+		B37A87C91C423C560F4058B3 /* MockFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B655130BDBA837F7CAAB5BE /* MockFactory.swift */; };
+		B6FCDCA26C5DD842A754CE3B /* ValidationChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 736E6FF48EE472400F515552 /* ValidationChoice.swift */; };
+		B6FF6A6305862EACA0FCDD51 /* ReviewLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504953585CFB68AB58BA10B4 /* ReviewLayoutTests.swift */; };
+		B8A9D081EE6180F16DACBC61 /* AudioFeedbackService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EE3970581B34A88666A1546 /* AudioFeedbackService.swift */; };
+		B94AA935C59F332DEEED57EF /* TVDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55528B1203BF4F9EBA0AE420 /* TVDisplay.swift */; };
+		B96DB741A38B2B83F8495DB8 /* ImportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DD4EA997BE1C75299B9E8EA /* ImportViews.swift */; };
+		BF488839394510577E52A81C /* VideoAnalysisPipelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BF233742506B4E2128FAE08 /* VideoAnalysisPipelineTests.swift */; };
+		C042335F0022B1333E3D6359 /* DesignSurfaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09C58F199F6B3BB2AB8F88D7 /* DesignSurfaces.swift */; };
+		C0596982C7DE28BCAF7CFEDA /* CameraServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE07D97F6C88E40F8FB3F3C /* CameraServiceTests.swift */; };
+		C0C7736558768AB3213885CA /* SetupGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FD24523849AB528BA1D0E82 /* SetupGuideView.swift */; };
+		C21BA97968BF7B6E86D89CBD /* GroundTruthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06221146187E792BD419D9E6 /* GroundTruthService.swift */; };
+		C337F5E8B4D8725ADCD23C7D /* TempoSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = B54AE0CB61606C01C3D494ED /* TempoSound.swift */; };
+		C42CB341B7B03C6247E1611C /* MetricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04AEC0E2C65AB2F3AC70158 /* MetricsService.swift */; };
+		C51220C572F2692B7ADE8CB8 /* BuildFile in Sources */ = {isa = PBXBuildFile; };
+		C6429DAA9E3E9EF54E48A93D /* PracticeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49A15EF6969E0F4E49EBE7E1 /* PracticeView.swift */; };
+		C91066D330D650043A4BC39E /* VideoValidationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EDE2C4134A2004D391C3AAB /* VideoValidationView.swift */; };
+		C9F97D1EB0A30D4A464A02C9 /* FlushedGolfApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA285B59F57B323099877EAB /* FlushedGolfApp.swift */; };
+		CA163F43C05312EBF401CBEC /* GolfSwingHapticEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4BA4044FFA51FABB7956D65 /* GolfSwingHapticEngine.swift */; };
+		CC81922E727E4CB8B7D20AF7 /* VideoOverlayCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37F81E3B2733D8B2F513984A /* VideoOverlayCompositor.swift */; };
+		D0E7A59DDB002B2CEE5B6176 /* ThumbnailGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F6303D391E8223F36275137 /* ThumbnailGenerator.swift */; };
+		D47B4358338D3DF15419D394 /* SwingSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C43D240BF6C5E7134AD8A24 /* SwingSessions.swift */; };
+		D4E5F6A7B8C90A4BD2E3F4A5 /* DrawingStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A4B5C6D7E8F90A4BA2B3C4D5 /* DrawingStateTests.swift */; };
+		D77C220DF80D30803DFCC2AF /* BrandConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBE74B69AC93E6847399AA3E /* BrandConfig.swift */; };
+		D95AAA7D025DB81160A821FB /* SchemaV1.store in Resources */ = {isa = PBXBuildFile; fileRef = 8883220F99EE1D850538E5EB /* SchemaV1.store */; };
+		DE484391C4BAC168F8974F26 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = C78E2DE4F1375F371284DF79 /* CameraPreview.swift */; };
+		DF135151C3828EE16E9D0B45 /* FramingCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C11DB3E085BD7B33E52DB4C /* FramingCheck.swift */; };
+		E11DFE626E7773C44569BA5C /* ConfidenceCalibrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56F52C8F02ECEAF39F72009D /* ConfidenceCalibrator.swift */; };
+		E158898CAAF88061BAB521A0 /* ThermalAdaptationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D88CF3565FC76FB66BAE8A9 /* ThermalAdaptationService.swift */; };
+		E1775566623C866EF834C943 /* DependencyContainerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A4F341431F83E298BB32D31 /* DependencyContainerTests.swift */; };
+		E4453EC0303074B6E9F9DBC0 /* ValidationViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46975B15AE1FBA7715A847E7 /* ValidationViewModel.swift */; };
+		E6A5200EE825CCF66E862833 /* AppConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C9B774C5766DA55177D861E /* AppConfiguration.swift */; };
+		E88EB7503C08F8717A94EA34 /* AppServiceProtocols.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FDF253BAA9D602895DA9B0E /* AppServiceProtocols.swift */; };
+		E891BAD2A0CD317F23B030E4 /* ValidationDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5626667218776ED18644DE0 /* ValidationDashboard.swift */; };
+		EA36F8AF93CF8EE819F431D6 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20F9035E713C613EACB264D /* DesignTokens.swift */; };
+		ED8C14E19DAE11AF3AD568C1 /* SkeletonOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 943BDB6283C9D830B198E6EF /* SkeletonOverlayView.swift */; };
+		EF68A30892E010BB66D14629 /* PracticeSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA581113F4E5D3F018EF505 /* PracticeSessionController.swift */; };
+		EF7ED6A27303E78BF10F7250 /* LiveServiceContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF70B41C4A9891DF7870F519 /* LiveServiceContainer.swift */; };
+		EF920C3073845EC69EED7A13 /* ReviewScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4652EF78730E3F058773FC12 /* ReviewScreen.swift */; };
+		F386AF06D9D48F4D7B813754 /* MockServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA0EB15B8BCFAA9FDAEC1EB /* MockServices.swift */; };
+		F3B00C05091823B80A5B5736 /* TestHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4E2FFA03D35FCC223D85477 /* TestHelpers.swift */; };
+		F4D6436415629B87A37A7D62 /* KeyFrameData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3509C4990556925ACD4CC3F4 /* KeyFrameData.swift */; };
+		F598A8D2233668D3AD8F2470 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 45D3FA54887DB967C71D744D /* Assets.xcassets */; };
+		F5BE6DAE53E962A153194A72 /* PipelinePerformanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDAE2E4C852BFCB31267DFB4 /* PipelinePerformanceView.swift */; };
+		F661CA08855F2CE8E41DFB54 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0BDD79FDE9DD4A815431954F /* Localizable.xcstrings */; };
+		FA71A5DC5925278333126BAB /* RetrainingDataExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5D64BE2BC7EC4277C116A7 /* RetrainingDataExporter.swift */; };
+		FB2979AE2F4D382000BE93E6 /* FlushedGolfCore in Frameworks */ = {isa = PBXBuildFile; productRef = FB2979AD2F4D382000BE93E6 /* FlushedGolfCore */; };
+		FBA2F4372F5A61A5004DFF85 /* SwingExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBA2F4362F5A61A4004DFF85 /* SwingExportService.swift */; };
+		FBA2F43D2F5A629D004DFF85 /* ManagerLifecycleProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBA2F43C2F5A629D004DFF85 /* ManagerLifecycleProtocol.swift */; };
+		FF0299341B5800C7AD308A9D /* CaptureViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26EC9D7E856E0138B2B3AE55 /* CaptureViewModel.swift */; };
+		03B5AAABF30DDF643324CD7B /* ClipMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B6DECD753D4634889A7D8E5 /* ClipMetadataTests.swift */; };
+		A7F3C2D19E5B4A6680D1F2C3 /* FilmingUnderHeatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E8B1A27D3F4C5591E6A7B8 /* FilmingUnderHeatTests.swift */; };
+		E8A1B3C59F6D4E88B3C2D5E6 /* NotKeptRecordingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B2C4D6A07E4F99C4D3E6F7 /* NotKeptRecordingsTests.swift */; };
+		FFA49758D3E346B1B305E6EA /* LibraryRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B02F7803A7774B3F988BD642 /* LibraryRecoveryTests.swift */; };
+		FFDB7A21F42797628A455DE7 /* SchemaMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94887301CE78DBF79D999EB9 /* SchemaMigrationTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5052D65CBC3C7C0B87C88B0B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 21D99FB67654AE482AB0E084 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 97711058C2EE34FA433345B3;
+			remoteInfo = FlushedGolf;
+		};
+		6455DA955D8FD18255B75D08 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 21D99FB67654AE482AB0E084 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 97711058C2EE34FA433345B3;
+			remoteInfo = FlushedGolf;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A1B2C3D4E5F60718293A4B5C /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		0028C9E39B47574945CE104E /* VideoPlayerViewModel+PlaybackControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoPlayerViewModel+PlaybackControl.swift"; sourceTree = "<group>"; };
+		0351E82D3CE76E217BCEC892 /* LocalizationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationManager.swift; sourceTree = "<group>"; };
+		06221146187E792BD419D9E6 /* GroundTruthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundTruthService.swift; sourceTree = "<group>"; };
+		0652EBE43817A21E4A676820 /* OverlaySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlaySettings.swift; sourceTree = "<group>"; };
+		08099C2E671B4131D9C38443 /* DrawingCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingCanvas.swift; sourceTree = "<group>"; };
+		09C58F199F6B3BB2AB8F88D7 /* DesignSurfaces.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignSurfaces.swift; sourceTree = "<group>"; };
+		0A90AFA34DC213648C10695A /* DesignTiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignTiles.swift; sourceTree = "<group>"; };
+		0A93B5915D3866C447EE5AEC /* VideoPlayerViewModel+FrameAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoPlayerViewModel+FrameAccess.swift"; sourceTree = "<group>"; };
+		0BB41DECDE2384DCABC6799A /* UserPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferences.swift; sourceTree = "<group>"; };
+		0BDD79FDE9DD4A815431954F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		0DE07D97F6C88E40F8FB3F3C /* CameraServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraServiceTests.swift; sourceTree = "<group>"; };
+		112217A43E8E0EA9F41C26DA /* ReviewShare.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewShare.swift; sourceTree = "<group>"; };
+		13F8CE141EAAB2A0C5187C5A /* StoredAnalysisRepairTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StoredAnalysisRepairTests.swift; sourceTree = "<group>"; };
+		144E75AB5CA66F22D395F411 /* ClubPathSpeedTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClubPathSpeedTests.swift; sourceTree = "<group>"; };
+		14F237FC5F2345A39D40C06E /* LibraryRecovery.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LibraryRecovery.swift; sourceTree = "<group>"; };
+		1637A1D6217FA6C412C37A23 /* CameraService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraService.swift; sourceTree = "<group>"; };
+		1C43D240BF6C5E7134AD8A24 /* SwingSessions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingSessions.swift; sourceTree = "<group>"; };
+		1FDEF43A87AA9BFBE640D6B2 /* CompareModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CompareModel.swift; sourceTree = "<group>"; };
+		235E33C74A7D87FBC8F5EE39 /* VoiceOutputService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceOutputService.swift; sourceTree = "<group>"; };
+		24DE7E723F7519CF0C9CB7DE /* FlushedSchema.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FlushedSchema.swift; sourceTree = "<group>"; };
+		24FA84F0EA6ECDE17A93D5CE /* StoredAnalysisRepair.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StoredAnalysisRepair.swift; sourceTree = "<group>"; };
+		D5F9C2B38E4A4D66A2F7B8C9 /* NotKeptRecordings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotKeptRecordings.swift; sourceTree = "<group>"; };
+		25EFA342B4B4C80452EA8D16 /* ValidationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidationSession.swift; sourceTree = "<group>"; };
+		26EC9D7E856E0138B2B3AE55 /* CaptureViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureViewModel.swift; sourceTree = "<group>"; };
+		28114E91AF21F3B3428CF7BC /* AnnotationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnnotationTests.swift; sourceTree = "<group>"; };
+		290487A097EC690931C3BFE6 /* FrameThrottler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameThrottler.swift; sourceTree = "<group>"; };
+		2A4ADE8B5A17FC872B86017F /* FlushedGolfValidator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FlushedGolfValidator.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2A4F341431F83E298BB32D31 /* DependencyContainerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyContainerTests.swift; sourceTree = "<group>"; };
+		2ADC1431F830FEF492063304 /* StudioChrome.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StudioChrome.swift; sourceTree = "<group>"; };
+		2C137C48EA7538A1D37E4884 /* WelcomeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		2F3D68346737F0A2383E7454 /* VideoPlayerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerViewModel.swift; sourceTree = "<group>"; };
+		30BE327F18DB2DEFA678327F /* GroundTruthEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundTruthEntry.swift; sourceTree = "<group>"; };
+		315A7862AF68D6940BC4E992 /* FeedbackBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackBar.swift; sourceTree = "<group>"; };
+		31C0EB574AAA42F4AFAD59CC /* VideoPlayerViewModel+PhaseDetection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VideoPlayerViewModel+PhaseDetection.swift"; sourceTree = "<group>"; };
+		324545BE42E991A248C0BCAE /* AnalysisCacheManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalysisCacheManager.swift; sourceTree = "<group>"; };
+		334A0BFE55C0FEC90C9AC0BE /* NavigationRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationRouter.swift; sourceTree = "<group>"; };
+		33D4F3EDB2644248A5F5B383 /* OverlayComparisonView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OverlayComparisonView.swift; sourceTree = "<group>"; };
+		3509C4990556925ACD4CC3F4 /* KeyFrameData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyFrameData.swift; sourceTree = "<group>"; };
+		372CC0B07F3F06C17F56EB84 /* ProgressSummary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProgressSummary.swift; sourceTree = "<group>"; };
+		37653BAAB4764DA216F83D14 /* AccessibilityHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityHelpers.swift; sourceTree = "<group>"; };
+		37F81E3B2733D8B2F513984A /* VideoOverlayCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoOverlayCompositor.swift; sourceTree = "<group>"; };
+		3910B8D7C8C044785CE9A164 /* AnalysisResume.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnalysisResume.swift; sourceTree = "<group>"; };
+		E6A0D3C49F5B4E77B3A8C9DA /* SwingReanalysis.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingReanalysis.swift; sourceTree = "<group>"; };
+		394EC749DE95E80588FA8C4F /* SwingPreview.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingPreview.swift; sourceTree = "<group>"; };
+		39BD882DFE6AEEAD58A1B5C2 /* TempoTrainerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TempoTrainerView.swift; sourceTree = "<group>"; };
+		3BA64BB36C969CDAD3FF26CF /* TVDisplayModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVDisplayModelTests.swift; sourceTree = "<group>"; };
+		3BC9BFB1D136928701804C15 /* FlushedGolfCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = FlushedGolfCore; path = ../FlushedGolfCore; sourceTree = SOURCE_ROOT; };
+		3BF8577ADC06F0635ADDD43C /* FlushedGolfValidator.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FlushedGolfValidator.entitlements; sourceTree = "<group>"; };
+		4333489153205BE686FE53CC /* OverlayLayoutHelper.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = OverlayLayoutHelper.swift; sourceTree = "<group>"; };
+		44335DA2E2D3C1EF5EAE8AA9 /* RecordedSwing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedSwing.swift; sourceTree = "<group>"; };
+		45D3FA54887DB967C71D744D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		4652EF78730E3F058773FC12 /* ReviewScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewScreen.swift; sourceTree = "<group>"; };
+		46703483BC78C5AD0EB23BDD /* InputValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputValidationTests.swift; sourceTree = "<group>"; };
+		46975B15AE1FBA7715A847E7 /* ValidationViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidationViewModel.swift; sourceTree = "<group>"; };
+		48CDD8F2631D6C1E775F568A /* MemoryPressureHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryPressureHandler.swift; sourceTree = "<group>"; };
+		49A15EF6969E0F4E49EBE7E1 /* PracticeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PracticeView.swift; sourceTree = "<group>"; };
+		4A96D7B1026A2ABA4EF5D5FA /* KeyFrameValidationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyFrameValidationView.swift; sourceTree = "<group>"; };
+		4C7CB48410376972AE820F93 /* ProgressTabView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProgressTabView.swift; sourceTree = "<group>"; };
+		4CFCD3E0D55F6527D49628D3 /* TestFrameDataHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestFrameDataHelpers.swift; sourceTree = "<group>"; };
+		4D88CF3565FC76FB66BAE8A9 /* ThermalAdaptationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThermalAdaptationService.swift; sourceTree = "<group>"; };
+		4E34C98BF0FFA980698C22D8 /* CaptureToAnalysisTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureToAnalysisTests.swift; sourceTree = "<group>"; };
+		4E63766E12CAADBD9F2793B1 /* FlushedGolfTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FlushedGolfTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4EB1C10B34FD8A976FC3EC2D /* ComponentSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentSnapshotTests.swift; sourceTree = "<group>"; };
+		4EDE2C4134A2004D391C3AAB /* VideoValidationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoValidationView.swift; sourceTree = "<group>"; };
+		504953585CFB68AB58BA10B4 /* ReviewLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewLayoutTests.swift; sourceTree = "<group>"; };
+		50A4D1BB8F10EF58B004F46E /* FilmingConditionsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FilmingConditionsTests.swift; sourceTree = "<group>"; };
+		5221FE862A1348056F0B0821 /* StudioTimeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StudioTimeline.swift; sourceTree = "<group>"; };
+		52F366D9E5D8651E259C73E7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		52FE83AD404B220653742B3B /* TempoEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TempoEngine.swift; sourceTree = "<group>"; };
+		5405F4331069965D9077ED25 /* Annotation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Annotation.swift; sourceTree = "<group>"; };
+		55528B1203BF4F9EBA0AE420 /* TVDisplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TVDisplay.swift; sourceTree = "<group>"; };
+		5582F078251B35DDBC178FC6 /* VideoPlayerViewModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerViewModelTests.swift; sourceTree = "<group>"; };
+		56F52C8F02ECEAF39F72009D /* ConfidenceCalibrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfidenceCalibrator.swift; sourceTree = "<group>"; };
+		5AAEBDD33804A6D25F4C8272 /* AppColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppColors.swift; sourceTree = "<group>"; };
+		5B88BA822EB7D404CA27A7EF /* ReviewTimeline.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewTimeline.swift; sourceTree = "<group>"; };
+		5F6303D391E8223F36275137 /* ThumbnailGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailGenerator.swift; sourceTree = "<group>"; };
+		621FAA1F4CBFBA3843BC5069 /* ShippedMediaTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShippedMediaTests.swift; sourceTree = "<group>"; };
+		62E14C2D9754056FE0C358F4 /* AnalysisResumeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AnalysisResumeTests.swift; sourceTree = "<group>"; };
+		A1C3D5E7B18F4A00D5E4F7A9 /* SwingReanalysisTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingReanalysisTests.swift; sourceTree = "<group>"; };
+		655A080019FE7219D8C35383 /* AppLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLogger.swift; sourceTree = "<group>"; };
+		662FCFEC1F6AD10A3CFAB90B /* ButtonStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyles.swift; sourceTree = "<group>"; };
+		69AAC36E8EBADE7F9E8E4536 /* DesignSymbols.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignSymbols.swift; sourceTree = "<group>"; };
+		6B655130BDBA837F7CAAB5BE /* MockFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockFactory.swift; sourceTree = "<group>"; };
+		6C9B774C5766DA55177D861E /* AppConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfiguration.swift; sourceTree = "<group>"; };
+		6D79777EA096AE29ADC4A8F8 /* SwingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingsView.swift; sourceTree = "<group>"; };
+		6DD4EA997BE1C75299B9E8EA /* ImportViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImportViews.swift; sourceTree = "<group>"; };
+		73624109ECA61DE255FF0551 /* FilmingConditions.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FilmingConditions.swift; sourceTree = "<group>"; };
+		736E6FF48EE472400F515552 /* ValidationChoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidationChoice.swift; sourceTree = "<group>"; };
+		74F5FAE477F0E66E1464129D /* DesignBars.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignBars.swift; sourceTree = "<group>"; };
+		7527F733B0930936C3B7DE52 /* CompareView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		75F3C10801B6F5B33744D982 /* TempoEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TempoEngineTests.swift; sourceTree = "<group>"; };
+		7734215DB3ACEE46FE9C12C4 /* ProgressSummaryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ProgressSummaryTests.swift; sourceTree = "<group>"; };
+		777179AD909765068FF20329 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		780B1268B9E27BED11D73CE8 /* CaptureProbeRangeSequence.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CaptureProbeRangeSequence.swift; path = Probe/CaptureProbeRangeSequence.swift; sourceTree = "<group>"; };
+		788287B814284F036274686D /* FlushedGolfValidatorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlushedGolfValidatorApp.swift; sourceTree = "<group>"; };
+		7A447CEBE3ED0798F2B01E85 /* StorageCleanupTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StorageCleanupTests.swift; sourceTree = "<group>"; };
+		7A5D64BE2BC7EC4277C116A7 /* RetrainingDataExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RetrainingDataExporter.swift; sourceTree = "<group>"; };
+		87A3C3ECBED650A310558FBA /* AppBorderRadius.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppBorderRadius.swift; sourceTree = "<group>"; };
+		885132C9EE34704EC00C0383 /* HomeBar.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HomeBar.swift; sourceTree = "<group>"; };
+		8883220F99EE1D850538E5EB /* SchemaV1.store */ = {isa = PBXFileReference; includeInIndex = 1; path = SchemaV1.store; sourceTree = "<group>"; };
+		8BF233742506B4E2128FAE08 /* VideoAnalysisPipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAnalysisPipelineTests.swift; sourceTree = "<group>"; };
+		92385CEF7558428BB4D6DEBF /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
+		925A5855BCE943AE64E7F4E0 /* DesignControls.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignControls.swift; sourceTree = "<group>"; };
+		92D5BA011E22590A929D03F3 /* ViewModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewModelStore.swift; sourceTree = "<group>"; };
+		9400BA5F8AFBE16F55E978D3 /* ScreenSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSnapshotTests.swift; sourceTree = "<group>"; };
+		943BDB6283C9D830B198E6EF /* SkeletonOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonOverlayView.swift; sourceTree = "<group>"; };
+		94887301CE78DBF79D999EB9 /* SchemaMigrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SchemaMigrationTests.swift; sourceTree = "<group>"; };
+		95797A5BA0977A54B2395E75 /* DesignSystemTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignSystemTests.swift; sourceTree = "<group>"; };
+		97440B82E613DF6B33923289 /* SpineAngleAndSnapTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpineAngleAndSnapTests.swift; sourceTree = "<group>"; };
+		97EB2BD605122473A7339958 /* ReviewDraw.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewDraw.swift; sourceTree = "<group>"; };
+		9AF874FA9F0CAAD6D44E15E4 /* AppTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTypography.swift; sourceTree = "<group>"; };
+		9C11DB3E085BD7B33E52DB4C /* FramingCheck.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FramingCheck.swift; sourceTree = "<group>"; };
+		9C570AFCAE35C1D87F865AD6 /* FlushedGolfUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FlushedGolfUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9E0B1D66D7700CA1552EAD17 /* FlushedBrand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlushedBrand.swift; sourceTree = "<group>"; };
+		9EE3970581B34A88666A1546 /* AudioFeedbackService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioFeedbackService.swift; sourceTree = "<group>"; };
+		9FD24523849AB528BA1D0E82 /* SetupGuideView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetupGuideView.swift; sourceTree = "<group>"; };
+		9FDF253BAA9D602895DA9B0E /* AppServiceProtocols.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServiceProtocols.swift; sourceTree = "<group>"; };
+		A3E381C1201F555860F742C3 /* InputValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputValidation.swift; sourceTree = "<group>"; };
+		A4B5C6D7E8F90A4BA2B3C4D5 /* DrawingStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingStateTests.swift; sourceTree = "<group>"; };
+		A4C5ED897D9C48CF944FADDC /* SchemaV2.store */ = {isa = PBXFileReference; includeInIndex = 1; path = SchemaV2.store; sourceTree = "<group>"; };
+		A516092B02CFB1656562F04B /* GlassEffect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassEffect.swift; sourceTree = "<group>"; };
+		A5626667218776ED18644DE0 /* ValidationDashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidationDashboard.swift; sourceTree = "<group>"; };
+		A60AA620D6FECB91A3D38BD9 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A9203942A7BA705A5A0382FF /* ReviewLayers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewLayers.swift; sourceTree = "<group>"; };
+		AA7FDB243FFE7496B30FA154 /* DefaultManagerLifecycleRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultManagerLifecycleRegistry.swift; sourceTree = "<group>"; };
+		AAB01A9EFBCE1C2106F591B0 /* AddressShaftLineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressShaftLineView.swift; sourceTree = "<group>"; };
+		AB5AAEB3EF880F7117965A22 /* LegalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegalViews.swift; sourceTree = "<group>"; };
+		AB5ED028A5D2A87B3810379E /* PracticeReplayOverlay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PracticeReplayOverlay.swift; sourceTree = "<group>"; };
+		AD1A86D04B24481FA8A959A4 /* ViewHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewHelpers.swift; sourceTree = "<group>"; };
+		AE69B37D08752A52A1676A62 /* SnapshotTestHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnapshotTestHelper.swift; sourceTree = "<group>"; };
+		6B6DECD753D4634889A7D8E5 /* ClipMetadataTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ClipMetadataTests.swift; sourceTree = "<group>"; };
+		C4E8B1A27D3F4C5591E6A7B8 /* FilmingUnderHeatTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FilmingUnderHeatTests.swift; sourceTree = "<group>"; };
+		F9B2C4D6A07E4F99C4D3E6F7 /* NotKeptRecordingsTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotKeptRecordingsTests.swift; sourceTree = "<group>"; };
+		B02F7803A7774B3F988BD642 /* LibraryRecoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LibraryRecoveryTests.swift; sourceTree = "<group>"; };
+		B501D969637C73F9F1E5779D /* CaptureProbeSession.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CaptureProbeSession.swift; path = Probe/CaptureProbeSession.swift; sourceTree = "<group>"; };
+		B54AE0CB61606C01C3D494ED /* TempoSound.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TempoSound.swift; sourceTree = "<group>"; };
+		B63DDCCC6266E6DB3F37C638 /* TrailColorScheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrailColorScheme.swift; sourceTree = "<group>"; };
+		B687D7653E311C5F08B66468 /* StudioMetricsStrip.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = StudioMetricsStrip.swift; sourceTree = "<group>"; };
+		B73D6052B1ADE37328AC8DD4 /* PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceTests.swift; sourceTree = "<group>"; };
+		B94599AE362C1BF4BB7257FB /* DefaultTimingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultTimingService.swift; sourceTree = "<group>"; };
+		BA47F1CF1CD711808302AF7E /* SwingImporter.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingImporter.swift; sourceTree = "<group>"; };
+		BDBC2150310BFA3DB86B3082 /* ReviewFindings.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewFindings.swift; sourceTree = "<group>"; };
+		BFA581113F4E5D3F018EF505 /* PracticeSessionController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PracticeSessionController.swift; sourceTree = "<group>"; };
+		C0D4855B8300470B4260CE6C /* SettingsSheet.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
+		C53F019B2C7D2CB2E74F377B /* DIServicesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DIServicesTests.swift; sourceTree = "<group>"; };
+		C5629C514806C6E39D30CE32 /* CompareTimelineTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CompareTimelineTests.swift; sourceTree = "<group>"; };
+		C78E2DE4F1375F371284DF79 /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
+		C8E400163A45B3558B4219FF /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		CB1203442E2607FC5B7FC841 /* PlaybackController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackController.swift; sourceTree = "<group>"; };
+		CBB22A49FD75BC37B7D364B7 /* GlassErrorBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassErrorBanner.swift; sourceTree = "<group>"; };
+		CDAE2E4C852BFCB31267DFB4 /* PipelinePerformanceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PipelinePerformanceView.swift; sourceTree = "<group>"; };
+		CEF655E6B68265B4EB0E57FC /* ClubTrailOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClubTrailOverlayView.swift; sourceTree = "<group>"; };
+		CFE1B446CABA0667EA29F99E /* TimingServiceProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimingServiceProtocol.swift; sourceTree = "<group>"; };
+		D19E35A1F5E642D793FA204A /* AppSpacing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSpacing.swift; sourceTree = "<group>"; };
+		D20F9035E713C613EACB264D /* DesignTokens.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		D27DE1550CABB4811C07E9DC /* ActiveLearningSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActiveLearningSelector.swift; sourceTree = "<group>"; };
+		D6C0AAB54D2162B1A2CD0C28 /* VideoPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoPlayerView.swift; sourceTree = "<group>"; };
+		D6EAD40BC65888C125A5B958 /* FlushedGolfUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlushedGolfUITests.swift; sourceTree = "<group>"; };
+		DA62E7DD906B3E85C8D4EDDB /* FlushedGolf.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = FlushedGolf.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF4BA76B1D48A0423299B7EB /* ServiceContainerProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceContainerProtocol.swift; sourceTree = "<group>"; };
+		DFD5F144D9885F4B78FEB29F /* MetadataExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataExtractor.swift; sourceTree = "<group>"; };
+		E04AEC0E2C65AB2F3AC70158 /* MetricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetricsService.swift; sourceTree = "<group>"; };
+		E078129B7E358F2838287F83 /* SpineAngleOverlayView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SpineAngleOverlayView.swift; sourceTree = "<group>"; };
+		E19C313F9369B49CD98F7B8B /* ReviewStrike.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewStrike.swift; sourceTree = "<group>"; };
+		E2F3A4B5C6D70829E0F1A2B3 /* DrawingState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingState.swift; sourceTree = "<group>"; };
+		E35D783094C7843CF402061D /* GroundTruthBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroundTruthBrowser.swift; sourceTree = "<group>"; };
+		E8C0DF74083B59F852B4C0A8 /* ErrorAnalysisService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorAnalysisService.swift; sourceTree = "<group>"; };
+		E96464C8F709AFD0F3D745E8 /* GlassLoadingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassLoadingView.swift; sourceTree = "<group>"; };
+		E9D2B8D072C3F919B92F7711 /* Secrets.swift.template */ = {isa = PBXFileReference; lastKnownFileType = text; path = Secrets.swift.template; sourceTree = "<group>"; };
+		EA2EF4BCAE5017DF680CC49C /* VideoProcessingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoProcessingService.swift; sourceTree = "<group>"; };
+		EBA0EB15B8BCFAA9FDAEC1EB /* MockServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockServices.swift; sourceTree = "<group>"; };
+		EBE74B69AC93E6847399AA3E /* BrandConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandConfig.swift; sourceTree = "<group>"; };
+		ECA9C83DD2050201FD23BDEE /* SwingLibraryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingLibraryTests.swift; sourceTree = "<group>"; };
+		EF7C84A3AE8F350D45620D72 /* ReviewLayout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ReviewLayout.swift; sourceTree = "<group>"; };
+		F07D16FA0D3E9D5806BB5B52 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		F273A7B2029EBCDA20DE4481 /* ValidationFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValidationFeedback.swift; sourceTree = "<group>"; };
+		F2E379B0D1FD03EC7142B97B /* SwingTiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SwingTiles.swift; sourceTree = "<group>"; };
+		F4BA4044FFA51FABB7956D65 /* GolfSwingHapticEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GolfSwingHapticEngine.swift; sourceTree = "<group>"; };
+		F4E2FFA03D35FCC223D85477 /* TestHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHelpers.swift; sourceTree = "<group>"; };
+		F6E70731D94962093E031BC0 /* CaptureProbeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CaptureProbeView.swift; path = Probe/CaptureProbeView.swift; sourceTree = "<group>"; };
+		FA285B59F57B323099877EAB /* FlushedGolfApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlushedGolfApp.swift; sourceTree = "<group>"; };
+		FBA2F4362F5A61A4004DFF85 /* SwingExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwingExportService.swift; sourceTree = "<group>"; };
+		FBA2F43C2F5A629D004DFF85 /* ManagerLifecycleProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagerLifecycleProtocol.swift; sourceTree = "<group>"; };
+		FCF0119A385C67C7DA9E907B /* BasePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasePage.swift; sourceTree = "<group>"; };
+		FF70B41C4A9891DF7870F519 /* LiveServiceContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveServiceContainer.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4E55156D4C8185287BC7F3B9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				98C4FAC6CF3A6B1DDA5A3EDD /* FlushedGolfCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B82C085BCE34AA781082F608 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				38B6C3E29D2C46BE847D4976 /* FlushedGolfCore in Frameworks */,
+				FB2979AE2F4D382000BE93E6 /* FlushedGolfCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0772E3D0390291704F78EFC5 /* IntegrationTests */ = {
+			isa = PBXGroup;
+			children = (
+				4E34C98BF0FFA980698C22D8 /* CaptureToAnalysisTests.swift */,
+				8BF233742506B4E2128FAE08 /* VideoAnalysisPipelineTests.swift */,
+			);
+			path = IntegrationTests;
+			sourceTree = "<group>";
+		};
+		07FFF40AE73E6741CEACEBCF /* Utilities */ = {
+			isa = PBXGroup;
+			children = (
+				37653BAAB4764DA216F83D14 /* AccessibilityHelpers.swift */,
+				655A080019FE7219D8C35383 /* AppLogger.swift */,
+				290487A097EC690931C3BFE6 /* FrameThrottler.swift */,
+				A3E381C1201F555860F742C3 /* InputValidation.swift */,
+				AD1A86D04B24481FA8A959A4 /* ViewHelpers.swift */,
+			);
+			path = Utilities;
+			sourceTree = "<group>";
+		};
+		083CB56D764C7F25F623E650 /* Drawing */ = {
+			isa = PBXGroup;
+			children = (
+				08099C2E671B4131D9C38443 /* DrawingCanvas.swift */,
+				E2F3A4B5C6D70829E0F1A2B3 /* DrawingState.swift */,
+				5405F4331069965D9077ED25 /* Annotation.swift */,
+			);
+			path = Drawing;
+			sourceTree = "<group>";
+		};
+		0D184651EE6AF7C584CB654C /* Data */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Data;
+			sourceTree = "<group>";
+		};
+		0F0D4AF400238F3DC22CB81A /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				C8E400163A45B3558B4219FF /* AppSettings.swift */,
+				AB5AAEB3EF880F7117965A22 /* LegalViews.swift */,
+				C0D4855B8300470B4260CE6C /* SettingsSheet.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		175C3C1D25C84B19F9E2E860 /* Protocols */ = {
+			isa = PBXGroup;
+			children = (
+				9FDF253BAA9D602895DA9B0E /* AppServiceProtocols.swift */,
+				DF4BA76B1D48A0423299B7EB /* ServiceContainerProtocol.swift */,
+				CFE1B446CABA0667EA29F99E /* TimingServiceProtocol.swift */,
+				FBA2F43C2F5A629D004DFF85 /* ManagerLifecycleProtocol.swift */,
+			);
+			path = Protocols;
+			sourceTree = "<group>";
+		};
+		18EB01B92D38C09831C52BBF /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				334A0BFE55C0FEC90C9AC0BE /* NavigationRouter.swift */,
+				885132C9EE34704EC00C0383 /* HomeBar.swift */,
+			);
+			path = Navigation;
+			sourceTree = "<group>";
+		};
+		1A888D0B3DEFB36AFC960D4A /* FlushedGolfTests */ = {
+			isa = PBXGroup;
+			children = (
+				0772E3D0390291704F78EFC5 /* IntegrationTests */,
+				678EBE4E918A3FD028581C47 /* SnapshotTests */,
+				2AACCCF4318A3AACB723B67F /* TestHelpers */,
+				0DE07D97F6C88E40F8FB3F3C /* CameraServiceTests.swift */,
+				A4B5C6D7E8F90A4BA2B3C4D5 /* DrawingStateTests.swift */,
+				2A4F341431F83E298BB32D31 /* DependencyContainerTests.swift */,
+				C53F019B2C7D2CB2E74F377B /* DIServicesTests.swift */,
+				46703483BC78C5AD0EB23BDD /* InputValidationTests.swift */,
+				B73D6052B1ADE37328AC8DD4 /* PerformanceTests.swift */,
+				75F3C10801B6F5B33744D982 /* TempoEngineTests.swift */,
+				5582F078251B35DDBC178FC6 /* VideoPlayerViewModelTests.swift */,
+				BDA1C0F268EF38443F95FEB3 /* . */,
+				3BA64BB36C969CDAD3FF26CF /* TVDisplayModelTests.swift */,
+				7A447CEBE3ED0798F2B01E85 /* StorageCleanupTests.swift */,
+				13F8CE141EAAB2A0C5187C5A /* StoredAnalysisRepairTests.swift */,
+				50A4D1BB8F10EF58B004F46E /* FilmingConditionsTests.swift */,
+				62E14C2D9754056FE0C358F4 /* AnalysisResumeTests.swift */,
+				A1C3D5E7B18F4A00D5E4F7A9 /* SwingReanalysisTests.swift */,
+				C5629C514806C6E39D30CE32 /* CompareTimelineTests.swift */,
+				7734215DB3ACEE46FE9C12C4 /* ProgressSummaryTests.swift */,
+				94887301CE78DBF79D999EB9 /* SchemaMigrationTests.swift */,
+				6B6DECD753D4634889A7D8E5 /* ClipMetadataTests.swift */,
+				C4E8B1A27D3F4C5591E6A7B8 /* FilmingUnderHeatTests.swift */,
+				F9B2C4D6A07E4F99C4D3E6F7 /* NotKeptRecordingsTests.swift */,
+				B02F7803A7774B3F988BD642 /* LibraryRecoveryTests.swift */,
+				4A7936252EDF18F469CD7988 /* Fixtures */,
+				504953585CFB68AB58BA10B4 /* ReviewLayoutTests.swift */,
+				95797A5BA0977A54B2395E75 /* DesignSystemTests.swift */,
+				621FAA1F4CBFBA3843BC5069 /* ShippedMediaTests.swift */,
+			);
+			path = FlushedGolfTests;
+			sourceTree = "<group>";
+		};
+		1B57BCB6B0BA9175E0AFD0CA /* Practice */ = {
+			isa = PBXGroup;
+			children = (
+				49A15EF6969E0F4E49EBE7E1 /* PracticeView.swift */,
+				BFA581113F4E5D3F018EF505 /* PracticeSessionController.swift */,
+				AB5ED028A5D2A87B3810379E /* PracticeReplayOverlay.swift */,
+				9C11DB3E085BD7B33E52DB4C /* FramingCheck.swift */,
+				55528B1203BF4F9EBA0AE420 /* TVDisplay.swift */,
+				9FD24523849AB528BA1D0E82 /* SetupGuideView.swift */,
+				73624109ECA61DE255FF0551 /* FilmingConditions.swift */,
+			);
+			name = Practice;
+			path = Practice;
+			sourceTree = "<group>";
+		};
+		2AACCCF4318A3AACB723B67F /* TestHelpers */ = {
+			isa = PBXGroup;
+			children = (
+				6B655130BDBA837F7CAAB5BE /* MockFactory.swift */,
+				EBA0EB15B8BCFAA9FDAEC1EB /* MockServices.swift */,
+				4CFCD3E0D55F6527D49628D3 /* TestFrameDataHelpers.swift */,
+				F4E2FFA03D35FCC223D85477 /* TestHelpers.swift */,
+			);
+			path = TestHelpers;
+			sourceTree = "<group>";
+		};
+		3A68D1E9CDFE4DF39784C1BC /* Swings */ = {
+			isa = PBXGroup;
+			children = (
+				6D79777EA096AE29ADC4A8F8 /* SwingsView.swift */,
+				BA47F1CF1CD711808302AF7E /* SwingImporter.swift */,
+				14F237FC5F2345A39D40C06E /* LibraryRecovery.swift */,
+				394EC749DE95E80588FA8C4F /* SwingPreview.swift */,
+				1C43D240BF6C5E7134AD8A24 /* SwingSessions.swift */,
+				F2E379B0D1FD03EC7142B97B /* SwingTiles.swift */,
+				6DD4EA997BE1C75299B9E8EA /* ImportViews.swift */,
+			);
+			name = Swings;
+			path = Swings;
+			sourceTree = "<group>";
+		};
+		3C42B44B563666030C3E2DF3 /* Audio */ = {
+			isa = PBXGroup;
+			children = (
+				235E33C74A7D87FBC8F5EE39 /* VoiceOutputService.swift */,
+			);
+			path = Audio;
+			sourceTree = "<group>";
+		};
+		3C955E862B2C4380C28A5A81 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				662FCFEC1F6AD10A3CFAB90B /* ButtonStyles.swift */,
+				CBB22A49FD75BC37B7D364B7 /* GlassErrorBanner.swift */,
+				E96464C8F709AFD0F3D745E8 /* GlassLoadingView.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		3D8A8BF186A814A06A0392F0 /* Studio */ = {
+			isa = PBXGroup;
+			children = (
+				2ADC1431F830FEF492063304 /* StudioChrome.swift */,
+				5221FE862A1348056F0B0821 /* StudioTimeline.swift */,
+				B687D7653E311C5F08B66468 /* StudioMetricsStrip.swift */,
+			);
+			name = Studio;
+			path = Studio;
+			sourceTree = "<group>";
+		};
+		46ADE8D66A19DD029AA10015 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				46975B15AE1FBA7715A847E7 /* ValidationViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		48F0C1BB53EA2E94BE68B009 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DA62E7DD906B3E85C8D4EDDB /* FlushedGolf.app */,
+				4E63766E12CAADBD9F2793B1 /* FlushedGolfTests.xctest */,
+				9C570AFCAE35C1D87F865AD6 /* FlushedGolfUITests.xctest */,
+				2A4ADE8B5A17FC872B86017F /* FlushedGolfValidator.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4A7936252EDF18F469CD7988 /* Fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				8883220F99EE1D850538E5EB /* SchemaV1.store */,
+				A4C5ED897D9C48CF944FADDC /* SchemaV2.store */,
+			);
+			name = Fixtures;
+			path = Fixtures;
+			sourceTree = "<group>";
+		};
+		58D9CDF8737CB50BB2D4084F /* Onboarding */ = {
+			isa = PBXGroup;
+			children = (
+				2C137C48EA7538A1D37E4884 /* WelcomeView.swift */,
+			);
+			path = Onboarding;
+			sourceTree = "<group>";
+		};
+		5DE67ECD5412458123CA8705 /* FlushedGolfValidator */ = {
+			isa = PBXGroup;
+			children = (
+				98328AF2727E9C099E47FEF5 /* Models */,
+				BADD3EDA9DD6BE11BFBA263C /* Services */,
+				46ADE8D66A19DD029AA10015 /* ViewModels */,
+				9CD1E4BF4A27B04E6ADACD51 /* Views */,
+				3BF8577ADC06F0635ADDD43C /* FlushedGolfValidator.entitlements */,
+				788287B814284F036274686D /* FlushedGolfValidatorApp.swift */,
+				F07D16FA0D3E9D5806BB5B52 /* Info.plist */,
+			);
+			path = FlushedGolfValidator;
+			sourceTree = "<group>";
+		};
+		619D6C3F045DF86DE3388198 /* Tempo */ = {
+			isa = PBXGroup;
+			children = (
+				52FE83AD404B220653742B3B /* TempoEngine.swift */,
+				39BD882DFE6AEEAD58A1B5C2 /* TempoTrainerView.swift */,
+				B54AE0CB61606C01C3D494ED /* TempoSound.swift */,
+			);
+			path = Tempo;
+			sourceTree = "<group>";
+		};
+		61A7F2A6FC0DC36EDA66D8E4 /* Design */ = {
+			isa = PBXGroup;
+			children = (
+				D20F9035E713C613EACB264D /* DesignTokens.swift */,
+				925A5855BCE943AE64E7F4E0 /* DesignControls.swift */,
+				69AAC36E8EBADE7F9E8E4536 /* DesignSymbols.swift */,
+				09C58F199F6B3BB2AB8F88D7 /* DesignSurfaces.swift */,
+				74F5FAE477F0E66E1464129D /* DesignBars.swift */,
+				0A90AFA34DC213648C10695A /* DesignTiles.swift */,
+			);
+			name = Design;
+			path = Design;
+			sourceTree = "<group>";
+		};
+		678EBE4E918A3FD028581C47 /* SnapshotTests */ = {
+			isa = PBXGroup;
+			children = (
+				4EB1C10B34FD8A976FC3EC2D /* ComponentSnapshotTests.swift */,
+				9400BA5F8AFBE16F55E978D3 /* ScreenSnapshotTests.swift */,
+				AE69B37D08752A52A1676A62 /* SnapshotTestHelper.swift */,
+			);
+			path = SnapshotTests;
+			sourceTree = "<group>";
+		};
+		6BED0F1AF1EAF17F15B782B2 = {
+			isa = PBXGroup;
+			children = (
+				A1B2C3D4E5F60718293A4B5C /* Signing.xcconfig */,
+				DFE5D89961834E89965EE38D /* FlushedGolfApp */,
+				1A888D0B3DEFB36AFC960D4A /* FlushedGolfTests */,
+				B00352E4BED38AAE3BD08975 /* FlushedGolfUITests */,
+				5DE67ECD5412458123CA8705 /* FlushedGolfValidator */,
+				BD3B8AC62C92819C5D93371F /* Packages */,
+				48F0C1BB53EA2E94BE68B009 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		73C81B2EE512757AA2373D2B /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				3C955E862B2C4380C28A5A81 /* Components */,
+				A384FFC4786EB628DE56A65F /* Configuration */,
+				0D184651EE6AF7C584CB654C /* Data */,
+				8EB5D5DA4F60522781FBEC1A /* LiquidGlass */,
+				18EB01B92D38C09831C52BBF /* Navigation */,
+				B9B2E1A96040ABCA8DBF7967 /* Theme */,
+				07FFF40AE73E6741CEACEBCF /* Utilities */,
+				0BB41DECDE2384DCABC6799A /* UserPreferences.swift */,
+				61A7F2A6FC0DC36EDA66D8E4 /* Design */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		77554E16D0ED19F385D4C038 /* DesignGallery */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = DesignGallery;
+			path = DesignGallery;
+			sourceTree = "<group>";
+		};
+		87790F0603AAB29562EAA32E /* Utilities */ = {
+			isa = PBXGroup;
+			children = (
+				B63DDCCC6266E6DB3F37C638 /* TrailColorScheme.swift */,
+			);
+			path = Utilities;
+			sourceTree = "<group>";
+		};
+		8EB5D5DA4F60522781FBEC1A /* LiquidGlass */ = {
+			isa = PBXGroup;
+			children = (
+				A516092B02CFB1656562F04B /* GlassEffect.swift */,
+			);
+			path = LiquidGlass;
+			sourceTree = "<group>";
+		};
+		94723573324ED3F1796E7CF5 /* Review */ = {
+			isa = PBXGroup;
+			children = (
+				EF7C84A3AE8F350D45620D72 /* ReviewLayout.swift */,
+				5B88BA822EB7D404CA27A7EF /* ReviewTimeline.swift */,
+				BDBC2150310BFA3DB86B3082 /* ReviewFindings.swift */,
+				4652EF78730E3F058773FC12 /* ReviewScreen.swift */,
+				E19C313F9369B49CD98F7B8B /* ReviewStrike.swift */,
+				97EB2BD605122473A7339958 /* ReviewDraw.swift */,
+				A9203942A7BA705A5A0382FF /* ReviewLayers.swift */,
+				112217A43E8E0EA9F41C26DA /* ReviewShare.swift */,
+			);
+			name = Review;
+			path = Review;
+			sourceTree = "<group>";
+		};
+		98328AF2727E9C099E47FEF5 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				30BE327F18DB2DEFA678327F /* GroundTruthEntry.swift */,
+				3509C4990556925ACD4CC3F4 /* KeyFrameData.swift */,
+				736E6FF48EE472400F515552 /* ValidationChoice.swift */,
+				F273A7B2029EBCDA20DE4481 /* ValidationFeedback.swift */,
+				25EFA342B4B4C80452EA8D16 /* ValidationSession.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		98935B85876757721941BBC2 /* Pages */ = {
+			isa = PBXGroup;
+			children = (
+				FCF0119A385C67C7DA9E907B /* BasePage.swift */,
+			);
+			path = Pages;
+			sourceTree = "<group>";
+		};
+		9CD1E4BF4A27B04E6ADACD51 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				315A7862AF68D6940BC4E992 /* FeedbackBar.swift */,
+				E35D783094C7843CF402061D /* GroundTruthBrowser.swift */,
+				4A96D7B1026A2ABA4EF5D5FA /* KeyFrameValidationView.swift */,
+				33D4F3EDB2644248A5F5B383 /* OverlayComparisonView.swift */,
+				A5626667218776ED18644DE0 /* ValidationDashboard.swift */,
+				4EDE2C4134A2004D391C3AAB /* VideoValidationView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A384FFC4786EB628DE56A65F /* Configuration */ = {
+			isa = PBXGroup;
+			children = (
+				6C9B774C5766DA55177D861E /* AppConfiguration.swift */,
+				EBE74B69AC93E6847399AA3E /* BrandConfig.swift */,
+				9E0B1D66D7700CA1552EAD17 /* FlushedBrand.swift */,
+			);
+			path = Configuration;
+			sourceTree = "<group>";
+		};
+		AAD29FC8EE140D410E88BD9B /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				44335DA2E2D3C1EF5EAE8AA9 /* RecordedSwing.swift */,
+				24DE7E723F7519CF0C9CB7DE /* FlushedSchema.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		ACE3AE218010291C87465F81 /* Lifecycle */ = {
+			isa = PBXGroup;
+			children = (
+				AA7FDB243FFE7496B30FA154 /* DefaultManagerLifecycleRegistry.swift */,
+				48CDD8F2631D6C1E775F568A /* MemoryPressureHandler.swift */,
+				4D88CF3565FC76FB66BAE8A9 /* ThermalAdaptationService.swift */,
+			);
+			path = Lifecycle;
+			sourceTree = "<group>";
+		};
+		B00352E4BED38AAE3BD08975 /* FlushedGolfUITests */ = {
+			isa = PBXGroup;
+			children = (
+				98935B85876757721941BBC2 /* Pages */,
+				D6EAD40BC65888C125A5B958 /* FlushedGolfUITests.swift */,
+			);
+			path = FlushedGolfUITests;
+			sourceTree = "<group>";
+		};
+		B9B2E1A96040ABCA8DBF7967 /* Theme */ = {
+			isa = PBXGroup;
+			children = (
+				87A3C3ECBED650A310558FBA /* AppBorderRadius.swift */,
+				5AAEBDD33804A6D25F4C8272 /* AppColors.swift */,
+				D19E35A1F5E642D793FA204A /* AppSpacing.swift */,
+				9AF874FA9F0CAAD6D44E15E4 /* AppTypography.swift */,
+			);
+			path = Theme;
+			sourceTree = "<group>";
+		};
+		BADD3EDA9DD6BE11BFBA263C /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				D27DE1550CABB4811C07E9DC /* ActiveLearningSelector.swift */,
+				56F52C8F02ECEAF39F72009D /* ConfidenceCalibrator.swift */,
+				E8C0DF74083B59F852B4C0A8 /* ErrorAnalysisService.swift */,
+				06221146187E792BD419D9E6 /* GroundTruthService.swift */,
+				7A5D64BE2BC7EC4277C116A7 /* RetrainingDataExporter.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		BD3B8AC62C92819C5D93371F /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				3BC9BFB1D136928701804C15 /* FlushedGolfCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		BDA1C0F268EF38443F95FEB3 /* . */ = {
+			isa = PBXGroup;
+			children = (
+				28114E91AF21F3B3428CF7BC /* AnnotationTests.swift */,
+				144E75AB5CA66F22D395F411 /* ClubPathSpeedTests.swift */,
+				97440B82E613DF6B33923289 /* SpineAngleAndSnapTests.swift */,
+				ECA9C83DD2050201FD23BDEE /* SwingLibraryTests.swift */,
+			);
+			name = .;
+			path = .;
+			sourceTree = "<group>";
+		};
+		C270FE956983C8B7EFF7B47F /* Capture */ = {
+			isa = PBXGroup;
+			children = (
+				C78E2DE4F1375F371284DF79 /* CameraPreview.swift */,
+				26EC9D7E856E0138B2B3AE55 /* CaptureViewModel.swift */,
+				B501D969637C73F9F1E5779D /* CaptureProbeSession.swift */,
+				F6E70731D94962093E031BC0 /* CaptureProbeView.swift */,
+				780B1268B9E27BED11D73CE8 /* CaptureProbeRangeSequence.swift */,
+			);
+			path = Capture;
+			sourceTree = "<group>";
+		};
+		C8DE674C6D588EC27171791C /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				C270FE956983C8B7EFF7B47F /* Capture */,
+				58D9CDF8737CB50BB2D4084F /* Onboarding */,
+				EDA0EDF717E54836CC69FA41 /* Playback */,
+				0F0D4AF400238F3DC22CB81A /* Settings */,
+				619D6C3F045DF86DE3388198 /* Tempo */,
+				F9015D539440499D2F1243F7 /* Progress */,
+				3A68D1E9CDFE4DF39784C1BC /* Swings */,
+				1B57BCB6B0BA9175E0AFD0CA /* Practice */,
+				DC1F7DA7712873A6E4222CAD /* Compare */,
+				94723573324ED3F1796E7CF5 /* Review */,
+				77554E16D0ED19F385D4C038 /* DesignGallery */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		DC1F7DA7712873A6E4222CAD /* Compare */ = {
+			isa = PBXGroup;
+			children = (
+				7527F733B0930936C3B7DE52 /* CompareView.swift */,
+				1FDEF43A87AA9BFBE640D6B2 /* CompareModel.swift */,
+			);
+			name = Compare;
+			path = Compare;
+			sourceTree = "<group>";
+		};
+		DFE5D89961834E89965EE38D /* FlushedGolfApp */ = {
+			isa = PBXGroup;
+			children = (
+				C8DE674C6D588EC27171791C /* Features */,
+				AAD29FC8EE140D410E88BD9B /* Models */,
+				EFAE2D1ADC7737FDCBA8BE05 /* Resources */,
+				F21AA544DCEAACD4B69BC9DC /* Services */,
+				73C81B2EE512757AA2373D2B /* Shared */,
+				A60AA620D6FECB91A3D38BD9 /* ContentView.swift */,
+				FA285B59F57B323099877EAB /* FlushedGolfApp.swift */,
+				52F366D9E5D8651E259C73E7 /* Info.plist */,
+				777179AD909765068FF20329 /* PrivacyInfo.xcprivacy */,
+				E9D2B8D072C3F919B92F7711 /* Secrets.swift.template */,
+			);
+			path = FlushedGolfApp;
+			sourceTree = "<group>";
+		};
+		E04EF96E08228E665BA330C0 /* Timing */ = {
+			isa = PBXGroup;
+			children = (
+				B94599AE362C1BF4BB7257FB /* DefaultTimingService.swift */,
+			);
+			path = Timing;
+			sourceTree = "<group>";
+		};
+		EDA0EDF717E54836CC69FA41 /* Playback */ = {
+			isa = PBXGroup;
+			children = (
+				FB11D9389B05727045AA5D22 /* Controllers */,
+				083CB56D764C7F25F623E650 /* Drawing */,
+				87790F0603AAB29562EAA32E /* Utilities */,
+				CEF655E6B68265B4EB0E57FC /* ClubTrailOverlayView.swift */,
+				0652EBE43817A21E4A676820 /* OverlaySettings.swift */,
+				CDAE2E4C852BFCB31267DFB4 /* PipelinePerformanceView.swift */,
+				943BDB6283C9D830B198E6EF /* SkeletonOverlayView.swift */,
+				AAB01A9EFBCE1C2106F591B0 /* AddressShaftLineView.swift */,
+				D6C0AAB54D2162B1A2CD0C28 /* VideoPlayerView.swift */,
+				2F3D68346737F0A2383E7454 /* VideoPlayerViewModel.swift */,
+				0A93B5915D3866C447EE5AEC /* VideoPlayerViewModel+FrameAccess.swift */,
+				31C0EB574AAA42F4AFAD59CC /* VideoPlayerViewModel+PhaseDetection.swift */,
+				0028C9E39B47574945CE104E /* VideoPlayerViewModel+PlaybackControl.swift */,
+				92D5BA011E22590A929D03F3 /* ViewModelStore.swift */,
+				3D8A8BF186A814A06A0392F0 /* Studio */,
+				E078129B7E358F2838287F83 /* SpineAngleOverlayView.swift */,
+				4333489153205BE686FE53CC /* OverlayLayoutHelper.swift */,
+			);
+			path = Playback;
+			sourceTree = "<group>";
+		};
+		EFAE2D1ADC7737FDCBA8BE05 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				45D3FA54887DB967C71D744D /* Assets.xcassets */,
+				0BDD79FDE9DD4A815431954F /* Localizable.xcstrings */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		F21AA544DCEAACD4B69BC9DC /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				3C42B44B563666030C3E2DF3 /* Audio */,
+				ACE3AE218010291C87465F81 /* Lifecycle */,
+				175C3C1D25C84B19F9E2E860 /* Protocols */,
+				E04EF96E08228E665BA330C0 /* Timing */,
+				9EE3970581B34A88666A1546 /* AudioFeedbackService.swift */,
+				1637A1D6217FA6C412C37A23 /* CameraService.swift */,
+				F4BA4044FFA51FABB7956D65 /* GolfSwingHapticEngine.swift */,
+				FF70B41C4A9891DF7870F519 /* LiveServiceContainer.swift */,
+				0351E82D3CE76E217BCEC892 /* LocalizationManager.swift */,
+				DFD5F144D9885F4B78FEB29F /* MetadataExtractor.swift */,
+				E04AEC0E2C65AB2F3AC70158 /* MetricsService.swift */,
+				92385CEF7558428BB4D6DEBF /* ThumbnailCache.swift */,
+				5F6303D391E8223F36275137 /* ThumbnailGenerator.swift */,
+				37F81E3B2733D8B2F513984A /* VideoOverlayCompositor.swift */,
+				EA2EF4BCAE5017DF680CC49C /* VideoProcessingService.swift */,
+				FBA2F4362F5A61A4004DFF85 /* SwingExportService.swift */,
+				24FA84F0EA6ECDE17A93D5CE /* StoredAnalysisRepair.swift */,
+				D5F9C2B38E4A4D66A2F7B8C9 /* NotKeptRecordings.swift */,
+				3910B8D7C8C044785CE9A164 /* AnalysisResume.swift */,
+				E6A0D3C49F5B4E77B3A8C9DA /* SwingReanalysis.swift */,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		F9015D539440499D2F1243F7 /* Progress */ = {
+			isa = PBXGroup;
+			children = (
+				4C7CB48410376972AE820F93 /* ProgressTabView.swift */,
+				372CC0B07F3F06C17F56EB84 /* ProgressSummary.swift */,
+			);
+			name = Progress;
+			path = Progress;
+			sourceTree = "<group>";
+		};
+		FB11D9389B05727045AA5D22 /* Controllers */ = {
+			isa = PBXGroup;
+			children = (
+				324545BE42E991A248C0BCAE /* AnalysisCacheManager.swift */,
+				CB1203442E2607FC5B7FC841 /* PlaybackController.swift */,
+			);
+			path = Controllers;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		815D0803A78807BA6A1A02A3 /* FlushedGolfTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3117067EBC3B86FBB205E2B3 /* Build configuration list for PBXNativeTarget "FlushedGolfTests" */;
+			buildPhases = (
+				FA62AD71DADA1558CB831E60 /* Sources */,
+				9D17858A81239AC40AF43172 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1C02D085D849E7892F00A13D /* PBXTargetDependency */,
+			);
+			name = FlushedGolfTests;
+			productName = FlushedGolfTests;
+			productReference = 4E63766E12CAADBD9F2793B1 /* FlushedGolfTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		97711058C2EE34FA433345B3 /* FlushedGolf */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB7B1B7906A9FCC82AC8C00B /* Build configuration list for PBXNativeTarget "FlushedGolf" */;
+			buildPhases = (
+				DC8DD7CE959DEDAA4841E15B /* Build Info */,
+				A04AECDD67F583539734C8FC /* Sources */,
+				F9C501399C5476F13E12F501 /* Resources */,
+				B82C085BCE34AA781082F608 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FlushedGolf;
+			packageProductDependencies = (
+				FB2979AD2F4D382000BE93E6 /* FlushedGolfCore */,
+			);
+			productName = FlushedGolf;
+			productReference = DA62E7DD906B3E85C8D4EDDB /* FlushedGolf.app */;
+			productType = "com.apple.product-type.application";
+		};
+		ACD06A983D1E32339A2318F0 /* FlushedGolfUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7573A6F7AA5433563903CCFE /* Build configuration list for PBXNativeTarget "FlushedGolfUITests" */;
+			buildPhases = (
+				EDDCCCED9D09A2484F837C02 /* Sources */,
+				B4BDCDDE5824C771A9DF3FC0 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A8D5292945D8A9C9FC70BFD9 /* PBXTargetDependency */,
+			);
+			name = FlushedGolfUITests;
+			productName = FlushedGolfUITests;
+			productReference = 9C570AFCAE35C1D87F865AD6 /* FlushedGolfUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		ED2ED5D0E2AEEEC349D40999 /* FlushedGolfValidator */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BD6D100170CE276E45E7797E /* Build configuration list for PBXNativeTarget "FlushedGolfValidator" */;
+			buildPhases = (
+				955C300EFAE95F5BF33FB23F /* Sources */,
+				4E55156D4C8185287BC7F3B9 /* Frameworks */,
+				3EE39D228D232F04ED62B999 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FlushedGolfValidator;
+			packageProductDependencies = (
+				307F57BE9A0C8EA1A1B17E73 /* FlushedGolfCore */,
+			);
+			productName = FlushedGolfValidator;
+			productReference = 2A4ADE8B5A17FC872B86017F /* FlushedGolfValidator.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		21D99FB67654AE482AB0E084 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					815D0803A78807BA6A1A02A3 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					97711058C2EE34FA433345B3 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					ACD06A983D1E32339A2318F0 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+						TestTargetID = 97711058C2EE34FA433345B3;
+					};
+					D32DE8448159E5667AEA1CD4 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					ED2ED5D0E2AEEEC349D40999 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 8756166052E856844790F464 /* Build configuration list for PBXProject "FlushedGolf" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 6BED0F1AF1EAF17F15B782B2;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				6DCD488711D921AEFB04A9B1 /* XCLocalSwiftPackageReference "FlushedGolfCore" */,
+			);
+			productRefGroup = 48F0C1BB53EA2E94BE68B009 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				97711058C2EE34FA433345B3 /* FlushedGolf */,
+				815D0803A78807BA6A1A02A3 /* FlushedGolfTests */,
+				ACD06A983D1E32339A2318F0 /* FlushedGolfUITests */,
+				ED2ED5D0E2AEEEC349D40999 /* FlushedGolfValidator */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3EE39D228D232F04ED62B999 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9D17858A81239AC40AF43172 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D95AAA7D025DB81160A821FB /* SchemaV1.store in Resources */,
+				503387947BD7E8BE4B911896 /* SchemaV2.store in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B4BDCDDE5824C771A9DF3FC0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F9C501399C5476F13E12F501 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F598A8D2233668D3AD8F2470 /* Assets.xcassets in Resources */,
+				F661CA08855F2CE8E41DFB54 /* Localizable.xcstrings in Resources */,
+				5A3C49605C2AD47B9D961BAF /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		DC8DD7CE959DEDAA4841E15B /* Build Info */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Info";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/build_info.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "echo \"Building FlushedGolf for iOS 26+\"\necho \"Swift 6.2 with strict concurrency enabled\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		955C300EFAE95F5BF33FB23F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D6D82CDB4C2C63AE2861798 /* ActiveLearningSelector.swift in Sources */,
+				6365846A64E53A629729BF0D /* AppColors.swift in Sources */,
+				108BEB9E9FCF4684FCF8B014 /* ClubTrailOverlayView.swift in Sources */,
+				E11DFE626E7773C44569BA5C /* ConfidenceCalibrator.swift in Sources */,
+				08783AA6DDAAB5102345F277 /* ErrorAnalysisService.swift in Sources */,
+				97A041266FFD387485FA34BC /* FeedbackBar.swift in Sources */,
+				A3F4BDEF182912C5B6D9EE59 /* FlushedGolfValidatorApp.swift in Sources */,
+				3FB1E02F5307E3632B70CBC9 /* GroundTruthBrowser.swift in Sources */,
+				6DAA855B71BD1BEEB0122AFB /* GroundTruthEntry.swift in Sources */,
+				C21BA97968BF7B6E86D89CBD /* GroundTruthService.swift in Sources */,
+				F4D6436415629B87A37A7D62 /* KeyFrameData.swift in Sources */,
+				327C28E6DA185D8255D72665 /* KeyFrameValidationView.swift in Sources */,
+				863D02C2AB79AF7E21F7F825 /* OverlayComparisonView.swift in Sources */,
+				FA71A5DC5925278333126BAB /* RetrainingDataExporter.swift in Sources */,
+				4D4FAC7AFCDC6D67C5F51089 /* SkeletonOverlayView.swift in Sources */,
+				B6FCDCA26C5DD842A754CE3B /* ValidationChoice.swift in Sources */,
+				E891BAD2A0CD317F23B030E4 /* ValidationDashboard.swift in Sources */,
+				4DFC2DD8A290C87D467BB241 /* ValidationFeedback.swift in Sources */,
+				68E575250D7925BACE2E90DF /* ValidationSession.swift in Sources */,
+				E4453EC0303074B6E9F9DBC0 /* ValidationViewModel.swift in Sources */,
+				C91066D330D650043A4BC39E /* VideoValidationView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A04AECDD67F583539734C8FC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7AE5189533E06AF0199A2B3E /* AccessibilityHelpers.swift in Sources */,
+				853E374EB55D254BC1D7D1F8 /* AnalysisCacheManager.swift in Sources */,
+				8F3CF711729751788C6772EE /* AppBorderRadius.swift in Sources */,
+				FBA2F4372F5A61A5004DFF85 /* SwingExportService.swift in Sources */,
+				A65E79D39311F2228F0CAD81 /* AppColors.swift in Sources */,
+				E6A5200EE825CCF66E862833 /* AppConfiguration.swift in Sources */,
+				4EC735DB2D799538801F865D /* AppLogger.swift in Sources */,
+				E88EB7503C08F8717A94EA34 /* AppServiceProtocols.swift in Sources */,
+				AC9C266990D45EB2E10FAA55 /* AppSettings.swift in Sources */,
+				7605D9A2D50E3F79D06C8550 /* AppSpacing.swift in Sources */,
+				0EFCD3F72476102BF9F6981C /* AppTypography.swift in Sources */,
+				B8A9D081EE6180F16DACBC61 /* AudioFeedbackService.swift in Sources */,
+				D77C220DF80D30803DFCC2AF /* BrandConfig.swift in Sources */,
+				A649E774CD0D761DEF3A73FD /* ButtonStyles.swift in Sources */,
+				DE484391C4BAC168F8974F26 /* CameraPreview.swift in Sources */,
+				1CA60498BB76E776857DCC46 /* CameraService.swift in Sources */,
+				FF0299341B5800C7AD308A9D /* CaptureViewModel.swift in Sources */,
+				FBA2F43D2F5A629D004DFF85 /* ManagerLifecycleProtocol.swift in Sources */,
+				64682031DB355FCE927E4F40 /* ClubTrailOverlayView.swift in Sources */,
+				40EDB8E3E1A3EDBC76B2E258 /* ContentView.swift in Sources */,
+				6B2ED85507B52732F3180446 /* DefaultManagerLifecycleRegistry.swift in Sources */,
+				71BE43B9C46A5F9C99BEA2DF /* DefaultTimingService.swift in Sources */,
+				9337F34E2AB30DA3B22AE143 /* DrawingCanvas.swift in Sources */,
+				B2C3D4E5F6A70829B0C1D2E3 /* DrawingState.swift in Sources */,
+				08A2EA979A5FD57837E9A946 /* FlushedBrand.swift in Sources */,
+				C9F97D1EB0A30D4A464A02C9 /* FlushedGolfApp.swift in Sources */,
+				51AD81DF76B31EB32D39D48B /* FrameThrottler.swift in Sources */,
+				20B881FDEEF10FB7AFACF915 /* GlassEffect.swift in Sources */,
+				8849178C39BA4E86567C7B3C /* GlassErrorBanner.swift in Sources */,
+				04C2E759A49967F89E904C5F /* GlassLoadingView.swift in Sources */,
+				CA163F43C05312EBF401CBEC /* GolfSwingHapticEngine.swift in Sources */,
+				301F7DD42683F10D46DCEB24 /* InputValidation.swift in Sources */,
+				7A1A5B2E009B2F8E3B76A5B9 /* LegalViews.swift in Sources */,
+				EF7ED6A27303E78BF10F7250 /* LiveServiceContainer.swift in Sources */,
+				13F1BB758109DC819A5DFF58 /* LocalizationManager.swift in Sources */,
+				A599FFC2E2C94A64F1821FB1 /* MemoryPressureHandler.swift in Sources */,
+				4570E4B953352A56A551E0E6 /* MetadataExtractor.swift in Sources */,
+				C42CB341B7B03C6247E1611C /* MetricsService.swift in Sources */,
+				41587C3C085CBCA563E35915 /* NavigationRouter.swift in Sources */,
+				A037058D261E5F5E199705CB /* OverlaySettings.swift in Sources */,
+				F5BE6DAE53E962A153194A72 /* PipelinePerformanceView.swift in Sources */,
+				44A6ACC7F583D41A9B6F1677 /* PlaybackController.swift in Sources */,
+				4B112879D436CFD66AD5D89E /* RecordedSwing.swift in Sources */,
+				4153B6987275138314F0FEFD /* ServiceContainerProtocol.swift in Sources */,
+				ED8C14E19DAE11AF3AD568C1 /* SkeletonOverlayView.swift in Sources */,
+				828BD35B4B4206565EDB311D /* AddressShaftLineView.swift in Sources */,
+				84C97C4665F57F7B177F7E66 /* TempoEngine.swift in Sources */,
+				122ECF2558473D151082E91D /* TempoTrainerView.swift in Sources */,
+				E158898CAAF88061BAB521A0 /* ThermalAdaptationService.swift in Sources */,
+				8B05D64FEA5DD71F2732FFED /* ThumbnailCache.swift in Sources */,
+				D0E7A59DDB002B2CEE5B6176 /* ThumbnailGenerator.swift in Sources */,
+				ABBB324C9173DE8F1E19CD7A /* TimingServiceProtocol.swift in Sources */,
+				4E855083F53F3ED5D53AE831 /* TrailColorScheme.swift in Sources */,
+				13E15971FEDD05FBB2B996B9 /* UserPreferences.swift in Sources */,
+				CC81922E727E4CB8B7D20AF7 /* VideoOverlayCompositor.swift in Sources */,
+				4EEE267D24AF66D5C4124850 /* VideoPlayerView.swift in Sources */,
+				A79B82F15C1F18F0776389CC /* VideoPlayerViewModel.swift in Sources */,
+				62870C42AC6A77A243FB8AA2 /* VideoPlayerViewModel+FrameAccess.swift in Sources */,
+				99094C8D8010E761F9A3F61C /* VideoPlayerViewModel+PhaseDetection.swift in Sources */,
+				649357D8904E0870302E0A3C /* VideoPlayerViewModel+PlaybackControl.swift in Sources */,
+				79A9C0C7062F82F7546D3909 /* VideoProcessingService.swift in Sources */,
+				9130E2F559744863091A1FD9 /* ViewHelpers.swift in Sources */,
+				83967986BC95298B1090E1FB /* ViewModelStore.swift in Sources */,
+				2824C8AB2A36B2D0212DBB42 /* VoiceOutputService.swift in Sources */,
+				6BDAF7B4E0A767E8F17024C7 /* CaptureProbeSession.swift in Sources */,
+				10F0FBDDC81DF5EB183F7AA8 /* CaptureProbeView.swift in Sources */,
+				AD91CF6297E33F146ADAE24D /* SwingsView.swift in Sources */,
+				7BE3A87A40E8B38700AD2B96 /* SwingImporter.swift in Sources */,
+				8D2F1B92EEE3484A81663C4A /* LibraryRecovery.swift in Sources */,
+				C6429DAA9E3E9EF54E48A93D /* PracticeView.swift in Sources */,
+				EF68A30892E010BB66D14629 /* PracticeSessionController.swift in Sources */,
+				15F29176F0300C06B30CC0AD /* PracticeReplayOverlay.swift in Sources */,
+				0298C1FF7ED12812D7BFF9F3 /* ProgressTabView.swift in Sources */,
+				3E269B0F1D2973B74F70277B /* SettingsSheet.swift in Sources */,
+				3087C74E681A6A64137BD38C /* CompareView.swift in Sources */,
+				227E2A424BBEA88BE7007245 /* StudioChrome.swift in Sources */,
+				5D4CF9CA3CDA7D9E469135ED /* StudioTimeline.swift in Sources */,
+				93640CB53956D524FECA2620 /* StudioMetricsStrip.swift in Sources */,
+				087FAB30E97E81AB1263DB0A /* Annotation.swift in Sources */,
+				65FEE25A6A0E8FA114DDB424 /* SpineAngleOverlayView.swift in Sources */,
+				52EA3832F1B225EE3ABAE7F2 /* SwingPreview.swift in Sources */,
+				37EE20C601D655DFD50162A6 /* CaptureProbeRangeSequence.swift in Sources */,
+				DF135151C3828EE16E9D0B45 /* FramingCheck.swift in Sources */,
+				B94AA935C59F332DEEED57EF /* TVDisplay.swift in Sources */,
+				B14B65830603FF8563C14615 /* WelcomeView.swift in Sources */,
+				C0C7736558768AB3213885CA /* SetupGuideView.swift in Sources */,
+				1A773E534413440E36400C19 /* StoredAnalysisRepair.swift in Sources */,
+				B6D2E4F18A3C4B7790E1A2D4 /* NotKeptRecordings.swift in Sources */,
+				76A9E437E60E833663A19B44 /* FilmingConditions.swift in Sources */,
+				0DC31FE72CE925A893A3A5D0 /* AnalysisResume.swift in Sources */,
+				C7E3F5A29B4D4C88A1F2B3E5 /* SwingReanalysis.swift in Sources */,
+				6F83801FEC6F5794BC5B3458 /* CompareModel.swift in Sources */,
+				5C56066B120DC9032CDCA93B /* ProgressSummary.swift in Sources */,
+				C337F5E8B4D8725ADCD23C7D /* TempoSound.swift in Sources */,
+				1236FD3323553175ED6E56D6 /* FlushedSchema.swift in Sources */,
+				EA36F8AF93CF8EE819F431D6 /* DesignTokens.swift in Sources */,
+				AA6C700AE770D2BDFD6A0188 /* DesignControls.swift in Sources */,
+				ADE8026873D03BD12D544317 /* ReviewLayout.swift in Sources */,
+				459682097CF556BE30DC8886 /* ReviewTimeline.swift in Sources */,
+				13FC6AE5E2EDCBDDDC1FB899 /* ReviewFindings.swift in Sources */,
+				EF920C3073845EC69EED7A13 /* ReviewScreen.swift in Sources */,
+				9903461CC5BA9BA0C611B054 /* DesignSymbols.swift in Sources */,
+				C042335F0022B1333E3D6359 /* DesignSurfaces.swift in Sources */,
+				2B6A6D86B67CABEDBDD4C188 /* ReviewStrike.swift in Sources */,
+				784CB7D01305F0C0C0BFBD36 /* ReviewDraw.swift in Sources */,
+				95D0117D393F9EF15921F9BE /* ReviewLayers.swift in Sources */,
+				516E1C154F49D43042185E92 /* OverlayLayoutHelper.swift in Sources */,
+				46DFDC090BC0EFD262AD31A0 /* DesignBars.swift in Sources */,
+				4D6EA7C623751F2A07FE0FD7 /* DesignTiles.swift in Sources */,
+				1947EDC5552E41EC7E5A89C6 /* HomeBar.swift in Sources */,
+				D47B4358338D3DF15419D394 /* SwingSessions.swift in Sources */,
+				077083B7CEB494FBA9CB0264 /* SwingTiles.swift in Sources */,
+				B96DB741A38B2B83F8495DB8 /* ImportViews.swift in Sources */,
+				8637E75CEE69E6CBA399D4C5 /* ReviewShare.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EDDCCCED9D09A2484F837C02 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				40E4862EA098C913D3FD5256 /* BasePage.swift in Sources */,
+				6353C76863A768CC32CE8B43 /* FlushedGolfUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FA62AD71DADA1558CB831E60 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0596982C7DE28BCAF7CFEDA /* CameraServiceTests.swift in Sources */,
+				D4E5F6A7B8C90A4BD2E3F4A5 /* DrawingStateTests.swift in Sources */,
+				7375D493246C8A6855CC986E /* CaptureToAnalysisTests.swift in Sources */,
+				38B60FF8B3D5FC7645F10EB6 /* BuildFile in Sources */,
+				8A976C3EE4F08100CE41D92A /* ComponentSnapshotTests.swift in Sources */,
+				03E450A85A5001A34F94A41D /* DIServicesTests.swift in Sources */,
+				E1775566623C866EF834C943 /* DependencyContainerTests.swift in Sources */,
+				929BD50AEEA58683C14E076D /* InputValidationTests.swift in Sources */,
+				B37A87C91C423C560F4058B3 /* MockFactory.swift in Sources */,
+				F386AF06D9D48F4D7B813754 /* MockServices.swift in Sources */,
+				A1A2DCC8E4D8CD37B6CE5AF0 /* PerformanceTests.swift in Sources */,
+				C51220C572F2692B7ADE8CB8 /* BuildFile in Sources */,
+				4AC73F061A4820F70308980B /* BuildFile in Sources */,
+				7ED25E7E050424ECC8E96C0A /* SnapshotTestHelper.swift in Sources */,
+				99E112779F2BD02D7371D54D /* TestFrameDataHelpers.swift in Sources */,
+				F3B00C05091823B80A5B5736 /* TestHelpers.swift in Sources */,
+				BF488839394510577E52A81C /* VideoAnalysisPipelineTests.swift in Sources */,
+				1651420945615E56260B9E64 /* TempoEngineTests.swift in Sources */,
+				8B1B5FEEEB2C3DCAF95CA190 /* VideoPlayerViewModelTests.swift in Sources */,
+				01BAB03BA2234FC4C2D1F0F8 /* AnnotationTests.swift in Sources */,
+				55B909029B1308EC2C73C29B /* ClubPathSpeedTests.swift in Sources */,
+				71EBDC75E4B89C88B5A24053 /* SpineAngleAndSnapTests.swift in Sources */,
+				57EBDA4D6008CDCB3892FAB0 /* SwingLibraryTests.swift in Sources */,
+				3352DB8E6EEC22411D3559F2 /* TVDisplayModelTests.swift in Sources */,
+				01119EC4AD58830B5DC66D9D /* StorageCleanupTests.swift in Sources */,
+				58BF0906354C26A2AE938B64 /* StoredAnalysisRepairTests.swift in Sources */,
+				42EFB37104ECA7BCB6561701 /* FilmingConditionsTests.swift in Sources */,
+				AE72D6260461D8645B40003E /* AnalysisResumeTests.swift in Sources */,
+				F9B2C4D6A07E4F99C4D3E6F8 /* SwingReanalysisTests.swift in Sources */,
+				3FD862297938351AF978B7F6 /* CompareTimelineTests.swift in Sources */,
+				44CD8F3752DCD981B2A2D725 /* ProgressSummaryTests.swift in Sources */,
+				FFDB7A21F42797628A455DE7 /* SchemaMigrationTests.swift in Sources */,
+				03B5AAABF30DDF643324CD7B /* ClipMetadataTests.swift in Sources */,
+				A7F3C2D19E5B4A6680D1F2C3 /* FilmingUnderHeatTests.swift in Sources */,
+				E8A1B3C59F6D4E88B3C2D5E6 /* NotKeptRecordingsTests.swift in Sources */,
+				FFA49758D3E346B1B305E6EA /* LibraryRecoveryTests.swift in Sources */,
+				B6FF6A6305862EACA0FCDD51 /* ReviewLayoutTests.swift in Sources */,
+				92B8A3F79682B8A04060FACA /* DesignSystemTests.swift in Sources */,
+				487E65591FE27459237087B4 /* ShippedMediaTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1C02D085D849E7892F00A13D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 97711058C2EE34FA433345B3 /* FlushedGolf */;
+			targetProxy = 6455DA955D8FD18255B75D08 /* PBXContainerItemProxy */;
+		};
+		A8D5292945D8A9C9FC70BFD9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 97711058C2EE34FA433345B3 /* FlushedGolf */;
+			targetProxy = 5052D65CBC3C7C0B87C88B0B /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		2B69D0F637DE27A8D0C3104A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = FlushedGolfApp/FlushedGolf.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = FlushedGolfApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		36B88B8038EF9BBF565D7CA9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app.tests;
+				PRODUCT_NAME = FlushedGolfTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FlushedGolf.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/FlushedGolf";
+			};
+			name = Release;
+		};
+		4F3DA16C61E28E49DEAF576B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app.uitests;
+				PRODUCT_NAME = FlushedGolfUITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FlushedGolf;
+			};
+			name = Debug;
+		};
+		5E42844833B9CC5125F6FC05 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1B2C3D4E5F60718293A4B5C /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 18;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = FlushedGolf;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.2;
+				VALIDATE_PRODUCT = YES;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		6EB3C85919F7EB5AF17DC0D8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FlushedGolfValidator/FlushedGolfValidator.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = FlushedGolfValidator/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.validator;
+				PRODUCT_NAME = FlushedGolfValidator;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Release;
+		};
+		BC0CAF0E64A76345F19DC425 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app.tests;
+				PRODUCT_NAME = FlushedGolfTests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/FlushedGolf.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/FlushedGolf";
+			};
+			name = Debug;
+		};
+		BEE8B293D0A3B5A0515BA320 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = FlushedGolfValidator/FlushedGolfValidator.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = FlushedGolfValidator/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.validator;
+				PRODUCT_NAME = FlushedGolfValidator;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+			};
+			name = Debug;
+		};
+		D6D78959D3779ECD2ADF6C6D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = FlushedGolfApp/FlushedGolf.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				INFOPLIST_FILE = FlushedGolfApp/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		EC350CCF735B7CF41B864B11 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.flushedgolf.app.uitests;
+				PRODUCT_NAME = FlushedGolfUITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FlushedGolf;
+			};
+			name = Release;
+		};
+		FB7CE7357DC03C2CEE2193C5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A1B2C3D4E5F60718293A4B5C /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 18;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_PREVIEWS = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.0.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = FlushedGolf;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.2;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3117067EBC3B86FBB205E2B3 /* Build configuration list for PBXNativeTarget "FlushedGolfTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC0CAF0E64A76345F19DC425 /* Debug */,
+				36B88B8038EF9BBF565D7CA9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		7573A6F7AA5433563903CCFE /* Build configuration list for PBXNativeTarget "FlushedGolfUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4F3DA16C61E28E49DEAF576B /* Debug */,
+				EC350CCF735B7CF41B864B11 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8756166052E856844790F464 /* Build configuration list for PBXProject "FlushedGolf" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FB7CE7357DC03C2CEE2193C5 /* Debug */,
+				5E42844833B9CC5125F6FC05 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BD6D100170CE276E45E7797E /* Build configuration list for PBXNativeTarget "FlushedGolfValidator" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BEE8B293D0A3B5A0515BA320 /* Debug */,
+				6EB3C85919F7EB5AF17DC0D8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CB7B1B7906A9FCC82AC8C00B /* Build configuration list for PBXNativeTarget "FlushedGolf" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2B69D0F637DE27A8D0C3104A /* Debug */,
+				D6D78959D3779ECD2ADF6C6D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		6DCD488711D921AEFB04A9B1 /* XCLocalSwiftPackageReference "FlushedGolfCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../FlushedGolfCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		307F57BE9A0C8EA1A1B17E73 /* FlushedGolfCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6DCD488711D921AEFB04A9B1 /* XCLocalSwiftPackageReference "FlushedGolfCore" */;
+			productName = FlushedGolfCore;
+		};
+		FB2979AD2F4D382000BE93E6 /* FlushedGolfCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6DCD488711D921AEFB04A9B1 /* XCLocalSwiftPackageReference "FlushedGolfCore" */;
+			productName = FlushedGolfCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 21D99FB67654AE482AB0E084 /* Project object */;
+}

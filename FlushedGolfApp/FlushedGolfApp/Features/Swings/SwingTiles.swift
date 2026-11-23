@@ -1,0 +1,293 @@
+// MARK: - SwingTiles.swift
+
+// FlushedGolf - What the library is made of: a card for each practice session, with three swing
+// tiles across and the club path drawn on each
+//
+// R5 of Docs/REDESIGN_PLAN_2026-11-19.md (home), as drawn in R3 ("Home and import"). The tile and
+// the path are the design system's (Shared/Design/DesignTiles.swift); this file gives them a swing.
+
+import FlushedGolfCore
+import SwiftData
+import SwiftUI
+
+// MARK: - SessionCard
+
+/// One practice session: the day, the time, a line about it, and its swings
+struct SessionCard<TileView: View>: View {
+    let session: SwingSession
+    /// The Starred chip is on: the line says how many of the session's swings are starred
+    let starredOnly: Bool
+    /// One swing to a row, with what it showed beside it; or three tiles across
+    var asRows = false
+    @ViewBuilder let tile: (SwingSession.Tile) -> TileView
+
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            // Side by side while they fit; one above the other at the largest text sizes
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    day
+                    Spacer(minLength: Design.Space.gap)
+                    time
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    day
+                    time
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+
+            Text(session.summary(starredOnly: starredOnly))
+                .font(Design.TextStyle.detail)
+                .foregroundStyle(Design.Palette.secondText)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if asRows {
+                LazyVStack(alignment: .leading, spacing: Design.Space.gap) {
+                    ForEach(session.tiles) { item in
+                        tile(item)
+                    }
+                }
+                .padding(.top, 4)
+            } else {
+                LazyVGrid(columns: SwingTile.gridColumns, spacing: SwingTile.gridSpacing) {
+                    ForEach(session.tiles) { item in
+                        tile(item)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .designCard(raised: false, padding: Design.Space.gap)
+    }
+
+    private var day: some View {
+        Text(session.dayTitle)
+            .font(Design.TextStyle.sectionTitle)
+            .foregroundStyle(Design.Palette.text)
+    }
+
+    private var time: some View {
+        Text(session.timeRange)
+            .font(Design.TextStyle.note)
+            .foregroundStyle(Design.Palette.secondText)
+    }
+}
+
+// MARK: - SwingTile
+
+/// A swing as a tile: its frame, its club path coloured by speed, its number and its tempo
+struct SwingTile: View {
+    let swing: RecordedSwing
+    /// Its number in its day
+    let number: Int
+    let previews: SwingPreviewStore
+    /// While selecting: whether this swing is picked
+    var isPicked: Bool?
+    /// What a tap does, for VoiceOver
+    var hint = "Opens the swing. Touch and hold to star or delete."
+    /// As a row: the tile at the leading side, and beside it what the swing showed and what to
+    /// work on, the two lines its own screen rests on (the owner, 20 Nov 2026)
+    var asRow = false
+
+    /// Three tiles across, wherever swings are shown as a grid
+    static var gridColumns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: gridSpacing), count: 3) }
+    static var gridSpacing: CGFloat { 11 }
+
+    @Environment(\.modelContext) private var modelContext
+
+    var body: some View {
+        let image = SwingThumbnail.image(for: swing)
+        let aspect = image.map { $0.size.height > 0 ? $0.size.width / $0.size.height : 1 } ?? Self.fallbackAspect(swing)
+        let preview = previews.preview(for: swing)
+
+        HStack(alignment: .top, spacing: Design.Space.gap) {
+        DesignSwingTile(
+            number: number,
+            // In a row the words beside the tile say it
+            footer: asRow ? nil : Self.footer(for: swing, preview: preview),
+            isStarred: swing.isFavorite,
+            isPicked: isPicked,
+            progress: swing.isProcessing ? swing.processingProgress : nil
+        ) {
+            SwingThumbnail(swing: swing, cornerRadius: .zero)
+                .overlay {
+                    // No path while the swing is analysed again, or when no swing was found: a
+                    // clip's every club position is not a swing's path
+                    if !swing.isProcessing, let preview, preview.foundSwing, preview.path.count > 1 {
+                        GeometryReader { geo in
+                            let frame = Self.filledRect(imageAspect: aspect, in: geo.size)
+                            DesignClubPath(
+                                points: preview.path.map { $0.denormalized(in: frame) }, speeds: preview.speeds, gaps: Set(preview.gaps ?? [])
+                            )
+                        }
+                    }
+                }
+        }
+        .frame(width: asRow ? Self.rowTileWidth : nil)
+        if asRow {
+            RowWords(lines: Self.rowLines(for: swing, number: number, preview: preview))
+        }
+        }
+        .contentShape(Rectangle())
+        .task(id: swing.isProcessing) {
+            previews.prepare(swing, aspect: aspect, modelContext: modelContext)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText(preview) + (asRow ? Self.spokenFindings(for: swing, preview: preview) : ""))
+        .accessibilityHint(isPicked == nil ? hint : "")
+    }
+
+    static var rowTileWidth: CGFloat { 84 }
+
+    /// A row's words: which swing, what it showed, and what to work on
+    struct RowLines: Equatable {
+        /// "Swing 2 · 13:58 · Irons"
+        var title: String
+        /// What the swing showed, or what is happening to it
+        var finding: String
+        /// What to work on; nil where there is nothing to say
+        var action: String?
+    }
+
+    static func rowLines(for swing: RecordedSwing, number: Int, preview: SwingPreview?) -> RowLines {
+        var title = ["Swing \(number)", swing.recordedAt.formatted(date: .omitted, time: .shortened)]
+        if let club = swing.club { title.append(SwingText.shortClubName(club)) }
+        // What the golfer said of it before seeing it, in a practice session ("call it first")
+        switch swing.feelCall {
+        case "good": title.append("Called good")
+        case "not": title.append("Called not good")
+        default: break
+        }
+        let name = title.joined(separator: " · ")
+        if swing.isProcessing { return RowLines(title: name, finding: "Analysing…") }
+        guard let preview else { return RowLines(title: name, finding: "") }
+        guard preview.foundSwing else {
+            return RowLines(title: name, finding: "No swing was found in this video.", action: "Open it to see why.")
+        }
+        return RowLines(title: name, finding: preview.finding ?? "", action: preview.action)
+    }
+
+    private static func spokenFindings(for swing: RecordedSwing, preview: SwingPreview?) -> String {
+        guard !swing.isProcessing, let preview, preview.foundSwing else { return "" }
+        return [preview.finding, preview.action].compactMap { $0 }.filter { !$0.isEmpty }.map { ". " + $0 }.joined()
+    }
+
+    /// The line at the tile's foot: what is happening to the swing, or its tempo, or its club
+    static func footer(for swing: RecordedSwing, preview: SwingPreview?) -> String? {
+        if swing.isProcessing { return "Analysing" }
+        if let preview, !preview.foundSwing { return "No swing found" }
+        if let ratio = swing.decodedMetrics?.tempoRatio, ratio > 0, ratio.isFinite {
+            return SwingText.tempo(Double(ratio))
+        }
+        return swing.club.map(SwingText.shortClubName)
+    }
+
+    private func accessibilityText(_ preview: SwingPreview?) -> String {
+        var parts = ["Swing \(number)"]
+        if let club = swing.club { parts.append(SwingText.shortClubName(club)) }
+        parts.append(swing.recordedAt.formatted(date: .omitted, time: .shortened))
+        // What the row's title shows is said too
+        switch swing.feelCall {
+        case "good": parts.append("called good")
+        case "not": parts.append("called not good")
+        default: break
+        }
+        if let ratio = swing.decodedMetrics?.tempoRatio, ratio > 0 {
+            parts.append(SwingText.tempoSpoken(Double(ratio)))
+        }
+        if let preview, !preview.foundSwing, !swing.isProcessing { parts.append("no swing found") }
+        if swing.isFavorite { parts.append("starred") }
+        if swing.isProcessing { parts.append("analysing") }
+        if let isPicked { parts.append(isPicked ? "selected" : "not selected") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// Recorded resolution when there is no thumbnail yet; portrait unless clearly landscape
+    private static func fallbackAspect(_ swing: RecordedSwing) -> CGFloat {
+        let size = swing.resolution
+        guard size.width > 0, size.height > 0 else { return 9.0 / 16.0 }
+        return min(size.width, size.height) / max(size.width, size.height)
+    }
+
+    /// Where an image of `imageAspect` (width / height) lands when it fills `size` (scaledToFill).
+    /// The thumbnail fills the tile, so the path is mapped through the same fill.
+    static func filledRect(imageAspect: CGFloat, in size: CGSize) -> CGRect {
+        guard imageAspect > 0, size.width > 0, size.height > 0 else { return CGRect(origin: .zero, size: size) }
+        let width = max(size.width, size.height * imageAspect)
+        let height = width / imageAspect
+        return CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
+    }
+}
+
+// MARK: - RowWords
+
+/// Beside a swing's tile in a row: its name, what it showed, what to work on
+private struct RowWords: View {
+    let lines: SwingTile.RowLines
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(lines.title)
+                .font(Design.TextStyle.note)
+                .foregroundStyle(Design.Palette.secondText)
+            if !lines.finding.isEmpty {
+                Text(lines.finding)
+                    .font(Design.TextStyle.detailStrong)
+                    .foregroundStyle(Design.Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let action = lines.action {
+                Text(action)
+                    .font(Design.TextStyle.detail)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 2)
+    }
+}
+
+// MARK: - SwingThumbnail
+
+/// A swing's first frame, filling whatever space it is given
+struct SwingThumbnail: View {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 100
+        return cache
+    }()
+
+    let swing: RecordedSwing
+    var cornerRadius: CGFloat = Design.Radius.strip
+
+    var body: some View {
+        ZStack {
+            if let image = Self.image(for: swing) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .accessibilityHidden(true)
+            } else {
+                Design.Palette.raised
+                Image(symbol: .golfer)
+                    .font(.title3)
+                    .foregroundStyle(Design.Palette.secondText)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .accessibilityHidden(true)
+    }
+
+    static func image(for swing: RecordedSwing) -> UIImage? {
+        let key = swing.id.uuidString as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let data = swing.thumbnail, let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+}

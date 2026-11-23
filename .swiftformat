@@ -1,0 +1,67 @@
+# SwiftFormat configuration for FlushedGolf
+# https://github.com/nicklockwood/SwiftFormat
+# SwiftLint: 0.63.2, SwiftFormat: 0.60.0
+
+# Swift version
+--swiftversion 6.2
+
+# Indentation
+--indent 4
+--indentcase false
+--ifdef indent
+
+# Line length
+--maxwidth 120
+
+# Whitespace
+--trimwhitespace always
+--linebreaks lf
+
+# Braces
+--allman false
+
+# Wrapping
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--wrapreturntype preserve
+--wrapconditions preserve
+
+# Attributes
+--funcattributes prev-line
+--typeattributes prev-line
+--varattributes prev-line
+
+# Types
+--voidtype void
+--shortoptionals always
+
+# Semicolons
+--semicolons never
+
+# Imports
+--importgrouping alpha
+
+# Other
+--stripunusedargs closure-only
+--self remove
+--extensionacl on-declarations
+--patternlet hoist
+
+# Disabled rules
+--disable redundantSelf
+--disable trailingCommas
+--disable wrapMultilineStatementBraces
+--disable redundantSendable
+--disable andOperator
+
+# Enabled rules
+--enable isEmpty
+--enable markTypes
+--enable sortImports
+--enable wrapEnumCases
+--enable blankLinesBetweenScopes
+--enable consecutiveBlankLines
+
+# Exclusions
+--exclude Pods,Carthage,Build,.build,DerivedData

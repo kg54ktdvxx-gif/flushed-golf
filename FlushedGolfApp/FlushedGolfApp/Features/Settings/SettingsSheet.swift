@@ -1,0 +1,252 @@
+// MARK: - SettingsSheet.swift
+
+// FlushedGolf - Settings, presented as a sheet from Swings, Progress and the camera.
+//
+// Only settings that change something today. The old Settings tab (SettingsViewV2) had
+// toggles with no consumer (Auto-Detect Swing, Kinematic Sequence), a Celsius switch that only
+// affected the cut Range Finder, and links to parked features (Get Fitted). Since 18 Nov 2026:
+// Help, the privacy policy and true acknowledgements; analytics removed; the storage count
+// includes the database; Delete all removes every record and file (APP_EXPERIENCE_PLAN §3.10).
+
+import SwiftData
+import SwiftUI
+
+// MARK: - PracticePreferences
+
+/// Keys shared by the Practice tab and this sheet.
+enum PracticePreferences {
+    /// Spoken prompts during a practice session ("Ready", "Swing four saved").
+    static let voicePromptsKey = "practice_voice_prompts"
+}
+
+// MARK: - SettingsSheet
+
+struct SettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Query private var allSwings: [RecordedSwing]
+
+    @AppStorage(PracticePreferences.voicePromptsKey) private var voicePrompts = true
+    @AppStorage("user_handedness") private var handednessRaw = "right"
+    @AppStorage("isLeftHanded") private var isLeftHanded = false
+
+    @State private var storageUsed = "…"
+    @State private var confirmClearCache = false
+    @State private var confirmDeleteAll = false
+    @State private var showSetupGuide = false
+    @State private var showTVHelp = false
+    @State private var showTempo = false
+    @State private var deleteFailures = 0
+
+    private let settings = AppSettings.shared
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                tempoCard
+
+                section("Golfer") {
+                    DesignRow(title: "Hand") {
+                        Picker("Hand", selection: handBinding) {
+                            Text("Right").tag("right")
+                            Text("Left").tag("left")
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Design.Palette.secondText)
+                        // "Right" stays one word at the largest text
+                        .fixedSize()
+                        .accessibilityIdentifier("settings.hand")
+                    }
+                }
+
+                section("Practice", footer: "The phone says when it is ready, when it saved a swing and the tempo, so you never need to look at it from the mat. Prompts play even with the silent switch on.") {
+                    Toggle(isOn: $voicePrompts) {
+                        Text("Voice Prompts")
+                            .font(Design.TextStyle.body)
+                            .foregroundStyle(Design.Palette.text)
+                    }
+                    .tint(Design.Palette.accent)
+                    .frame(minHeight: 52)
+                    .accessibilityIdentifier("settings.voicePrompts")
+                }
+
+                section("Help") {
+                    opens("How to Film", identifier: "settings.howToFilm") { showSetupGuide = true }
+                    // Here since the Tools menu on Swings went (redesign R5, 19 Nov 2026)
+                    opens("Replays on a TV", identifier: "settings.tvHelp") { showTVHelp = true }
+                }
+
+                section("Swings", footer: deleteFailures > 0 ? "\(deleteFailures) files could not be removed. Deleting the app removes everything." : nil) {
+                    DesignRow(title: "Storage Used") { DesignRowValue(text: storageUsed, opens: false) }
+                        .accessibilityElement(children: .combine)
+                    Button { confirmClearCache = true } label: { DesignRow(title: "Clear Cache") }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.clearCache")
+                    Button { confirmDeleteAll = true } label: {
+                        DesignRow(title: "Delete All Swings", tint: allSwings.isEmpty ? Design.Palette.secondText : Design.Palette.danger)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(allSwings.isEmpty)
+                    .accessibilityIdentifier("settings.deleteAll")
+                }
+
+                #if DEBUG
+                    section("Developer") {
+                        NavigationLink { CaptureProbeView() } label: {
+                            DesignRow(title: "Capture Probe") { DesignRowValue() }
+                        }
+                        .buttonStyle(.plain)
+                        // Swing videos no swing points to, back in the library (19 Nov 2026)
+                        LibraryRecoveryRow()
+                            .frame(minHeight: 52)
+                        // Shows the welcome screens and the set-up guide again, keeping every swing
+                        Button {
+                            UserDefaults.standard.set(false, forKey: SetupGuide.seenKey)
+                            UserDefaults.standard.set(false, forKey: UserPreferences.Keys.onboardingComplete)
+                            dismiss()
+                        } label: { DesignRow(title: "Show First Open Again") }
+                            .buttonStyle(.plain)
+                        Toggle("Raw club trail", isOn: Binding(
+                            get: { UserPreferences.shared.showRawClubTrail },
+                            set: { UserPreferences.shared.showRawClubTrail = $0 }
+                        ))
+                        .tint(Design.Palette.accent)
+                        .frame(minHeight: 52)
+                        Toggle("Verbose logging", isOn: Binding(
+                            get: { UserPreferences.shared.verboseLogging },
+                            set: { UserPreferences.shared.verboseLogging = $0 }
+                        ))
+                        .tint(Design.Palette.accent)
+                        .frame(minHeight: 52)
+                    }
+                #endif
+
+                section("Privacy", footer: "No account. Nothing leaves this iPhone unless you share it.") {
+                    NavigationLink { PrivacyPolicyView() } label: {
+                        DesignRow(title: "Privacy Policy") { DesignRowValue() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.privacy")
+                }
+
+                section("About") {
+                    DesignRow(title: "Version") { DesignRowValue(text: settings.fullVersionString, opens: false) }
+                        .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, Design.Space.margin)
+            .padding(.top, Design.Space.tight)
+            .padding(.bottom, 24)
+        }
+        .designSheet(title: "Settings") { dismiss() }
+        .task { storageUsed = settings.calculateStorageUsed() }
+        .sheet(isPresented: $showSetupGuide) {
+            SetupGuideView(mode: .help) { showSetupGuide = false }
+        }
+        .fullScreenCover(isPresented: $showTempo) { TempoTrainerView() }
+        .sheet(isPresented: $showTVHelp) { TVHelpSheet(model: .shared) }
+        .confirmationDialog("Clear Cache?", isPresented: $confirmClearCache, titleVisibility: .visible) {
+            Button("Clear Cache", role: .destructive) {
+                settings.clearCache()
+                storageUsed = settings.calculateStorageUsed()
+            }
+        } message: {
+            Text("Removes temporary files. Swings and their analysis stay.")
+        }
+        .confirmationDialog("Delete All Swings?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
+            Button(allSwings.count == 1 ? "Delete 1 Swing" : "Delete All \(allSwings.count) Swings", role: .destructive) {
+                deleteAllSwings()
+            }
+        } message: {
+            Text("Every video and its analysis are removed from this iPhone. This cannot be undone.")
+        }
+    }
+
+    // MARK: - Pieces
+
+    /// Tempo Trainer lives here since 20 Nov 2026 (the owner); it was a row on Swings
+    private var tempoCard: some View {
+        Button {
+            showTempo = true
+        } label: {
+            HStack(spacing: Design.Space.gap) {
+                Image(symbol: .tempo)
+                    .font(.largeTitle)
+                    .foregroundStyle(Design.Palette.accent)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Tempo Trainer")
+                        .font(Design.TextStyle.sectionTitle)
+                        .foregroundStyle(Design.Palette.text)
+                    Text("Swing your club in time with the beats")
+                        .font(Design.TextStyle.detail)
+                        .foregroundStyle(Design.Palette.secondText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                DesignRowValue()
+            }
+            .designCard()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.tempo")
+    }
+
+    /// A named group of rows, with a line under it where something needs saying
+    private func section(_ title: String, footer: String? = nil, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(Design.TextStyle.note.weight(.semibold))
+                .foregroundStyle(Design.Palette.secondText)
+                .padding(.horizontal, 4)
+                .accessibilityAddTraits(.isHeader)
+            DesignGroup { rows() }
+            if let footer {
+                Text(footer)
+                    .font(Design.TextStyle.note)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    /// A row that opens something
+    private func opens(_ title: String, identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            DesignRow(title: title) { DesignRowValue() }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// Writes both handedness stores: `user_handedness` (UserPreferences.handedness) and the older
+    /// `isLeftHanded` flag, which the capture path and analysis still read.
+    private var handBinding: Binding<String> {
+        Binding(
+            get: { handednessRaw == "left" ? "left" : "right" },
+            set: { newValue in
+                handednessRaw = newValue
+                isLeftHanded = newValue == "left"
+            }
+        )
+    }
+
+    /// Every swing record and every file: videos, probe clips, MetricKit reports and caches. The
+    /// records of cut features (practice sessions, range shots, fittings, pro swings) left the
+    /// store with its version 2 (`FlushedSchema.swift`, 18 Nov 2026).
+    private func deleteAllSwings() {
+        for swing in allSwings {
+            ViewModelStore.shared.removeViewModel(for: swing.id)
+        }
+        do {
+            try modelContext.delete(model: RecordedSwing.self)
+            try modelContext.save()
+        } catch {
+            AppLog.storage.error("Delete all failed: \(error.localizedDescription)")
+        }
+        deleteFailures = settings.removeAllFiles()
+        storageUsed = settings.calculateStorageUsed()
+        UINotificationFeedbackGenerator().notificationOccurred(deleteFailures == 0 ? .success : .warning)
+    }
+}

@@ -1,0 +1,4 @@
+// Signing for this project. The developer team is each builder's own: put
+//   DEVELOPMENT_TEAM = <your team ID>
+// in Signing.local.xcconfig beside this file (kept out of git). Simulator builds need none.
+#include? "Signing.local.xcconfig"

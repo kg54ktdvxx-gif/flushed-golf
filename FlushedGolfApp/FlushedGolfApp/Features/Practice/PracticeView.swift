@@ -1,0 +1,931 @@
+// MARK: - PracticeView.swift
+
+// FlushedGolf - The filming screen, full screen from Film in the bottom row
+//
+// Camera first. Pick the view and club, tap Start Session, walk to the ball. Every swing is
+// detected, saved and replayed without touching the phone; the phone speaks so the golfer never
+// needs to look at it from 4 m. Replaced the Capture chooser, which asked for method, angle,
+// handedness and club before the camera even opened, and recorded one swing per tap
+// (Docs/DESIGN.md, Design Audit Findings: "4 levels of choice before recording").
+//
+// Rebuilt on the design system in R5 of Docs/REDESIGN_PLAN_2026-11-19.md, as drawn in R3 ("Film"):
+// the view and the club in one control at the top, the checks as chips on the picture, and a panel
+// at the foot shaped like the review screen's sheet. While a session runs the panel shows the
+// swings saved and the last tempo at 96 pt, to read from the mat.
+
+import AVFoundation
+import AVKit
+import FlushedGolfCore
+import SwiftData
+import SwiftUI
+
+// MARK: - PracticeView
+
+struct PracticeView: View {
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.services) private var services
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppNavigation.self) private var navigation
+
+    @State private var camera = CameraService()
+    @State private var viewModel: CaptureViewModel?
+    @State private var session = PracticeSessionController()
+    @State private var level = DeviceLevelMonitor()
+
+    @State private var conditions = FilmingConditions()
+    private var startEnabled: Bool {
+        cameraState == .running && viewModel?.selectedClubCategory != nil && !conditions.blocksStart
+    }
+
+    @State private var cameraState: CameraState = .starting
+    @State private var isVisible = false
+    @State private var showSetupGuide = false
+    @State private var confirmEnd = false
+    @AppStorage(PracticeSessionController.HandsFree.key) private var handsFree = true
+    /// A session is running but the camera has stopped handing over pictures: the app cannot see
+    /// a swing, and says so (20 Nov 2026: it stayed "ready" and silent)
+    @State private var cameraIsBlind = false
+    /// The last start or stop asked of the camera; the next waits for it
+    @State private var cameraWork: Task<Void, Never>?
+    @AppStorage(PracticeSessionController.CallItFirst.key) private var callItFirst = true
+
+    private enum CameraState: Equatable {
+        case starting
+        case running
+        case denied
+        case unavailable(String)
+    }
+
+    /// What a TV's LIVE pane says while there is no picture
+    private var tvCameraHint: String {
+        switch cameraState {
+        case .starting, .running: "Starting the camera"
+        case .denied: "Camera access is off. Turn it on in the iPhone's Settings."
+        case let .unavailable(reason): reason
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Design.Palette.ground.ignoresSafeArea()
+            cameraLayer
+            controlsLayer
+            sessionOverlays
+        }
+        .animation(.easeInOut(duration: 0.25), value: session.replaySwing?.id)
+        .animation(.easeInOut(duration: 0.25), value: session.awaitingCall?.id)
+        .animation(.easeInOut(duration: 0.2), value: session.state)
+        .task { await setUp() }
+        .onAppear {
+            isVisible = true
+            level.start()
+            conditions.start()
+            resumeCameraIfNeeded()
+        }
+        .onDisappear {
+            isVisible = false
+            TVDisplayModel.shared.reset()
+            level.stop()
+            conditions.stop()
+            Task { await pauseForBackground() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Task { await pauseForBackground() } }
+            if phase == .active, isVisible { resumeCameraIfNeeded() }
+        }
+        .onChange(of: viewModel?.isRecording ?? false) { _, isRecording in
+            TVTrace.note(isRecording ? "recording.start" : "recording.stop")
+            session.recordingChanged(isRecording: isRecording)
+        }
+        .onChange(of: viewModel?.lastProcessedSwing?.id) { _, id in
+            guard id != nil, let swing = viewModel?.lastProcessedSwing else { return }
+            TVTrace.note("swing.saved", "\(swing.id)")
+            session.swingSaved(swing, modelContext: modelContext)
+        }
+        #if DEBUG
+        .overlay(alignment: .topTrailing) { DebugFakeSwingButton(session: session, viewModel: viewModel) }
+        #endif
+        .sheet(isPresented: $showSetupGuide) {
+            SetupGuideView(mode: .help) { showSetupGuide = false }
+        }
+        // It asks once: a stray tap from the mat or a pocket would otherwise end the session
+        .alert("End the Session?", isPresented: $confirmEnd) {
+            Button("End Session") {
+                guard let viewModel else { return }
+                Task { await session.end(viewModel: viewModel, modelContext: modelContext) }
+            }
+            // Not marked as the alert's main button: the system would fill it with the accent and
+            // write on it in white, which is too faint to read (about 2:1)
+            Button("Keep Filming", role: .cancel) {}
+        } message: {
+            Text(PracticeText.saved(session.savedSwings.count))
+        }
+        // While this screen is up, a connected TV shows the live picture and each swing (TVDisplay.swift)
+        .background(TVBridge(session: session, viewModel: viewModel, cameraRunning: cameraState == .running, cameraHint: tvCameraHint))
+        // The phone is on a tripod: its volume buttons and an AirPods click act on the last swing.
+        // Only during a session, so the buttons change the volume as usual the rest of the time.
+        .modifier(HandsFreeButtons(isEnabled: session.isActive && handsFree, first: {
+            session.firstButton(modelContext: modelContext)
+        }, second: {
+            session.secondButton(modelContext: modelContext)
+        }))
+        .modifier(CameraEventLog())
+        .onChange(of: session.isActive) { _, isActive in logSession(isActive: isActive) }
+        .onChange(of: viewModel?.golferOutOfSight ?? false) { _, isOut in session.golferOutOfSight(isOut) }
+        // While the camera is on, check each second that pictures are still arriving
+        .task(id: cameraState == .running) { await watchForABlindCamera() }
+        .statusBarHidden(session.isActive)
+        .persistentSystemOverlays(session.isActive ? .hidden : .automatic)
+        .environment(\.colorScheme, .dark)
+    }
+
+    // MARK: - A camera that sends nothing
+
+    private func logSession(isActive: Bool) {
+        guard !Self.fakesCamera || Self.filmFromFile != nil else { return }
+        let camera = camera
+        Task { FilmLog.note("session \(isActive ? "started" : "ended")\n  " + (await camera.diagnostics())) }
+    }
+
+    /// On 20 Nov 2026 a session ran for 90 s with no picture reaching the app, and the screen said
+    /// "ready" throughout. This says so instead, within a few seconds.
+    private func watchForABlindCamera() async {
+        cameraIsBlind = false
+        guard cameraState == .running, !Self.fakesCamera else { return }
+        let camera = camera
+        // Give the camera a moment to start before judging it
+        try? await Task.sleep(for: .seconds(2))
+        var last = camera.deliveredVideoFrames
+        var quiet = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            if Task.isCancelled { break }
+            let now = camera.deliveredVideoFrames
+            quiet = now == last ? quiet + 1 : 0
+            last = now
+            // Not while the app is in the background or another screen covers this one: the
+            // camera is off then, on purpose
+            guard isVisible, scenePhase == .active else {
+                quiet = 0
+                continue
+            }
+            if quiet == 3 {
+                FilmLog.note("no frames for 3 s\n  " + (await camera.diagnostics()))
+                if !session.isActive {
+                    // Before a session there is nothing to lose: say so, with the way to try again
+                    cameraState = .unavailable("The camera isn't sending pictures.")
+                    return
+                }
+            }
+            cameraIsBlind = quiet >= 3
+        }
+    }
+
+    // MARK: - Camera
+
+    @ViewBuilder
+    private var cameraLayer: some View {
+        switch cameraState {
+        case .running:
+            if let captureSession = viewModel?.captureSession {
+                CameraPreview(session: captureSession)
+                    .ignoresSafeArea()
+            } else {
+                #if DEBUG
+                    // `--fake-camera`: a still picture where the camera's would be
+                    if Self.fakesCamera {
+                        Image("setup-address")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                            .clipped()
+                            .ignoresSafeArea()
+                            .accessibilityHidden(true)
+                    }
+                #endif
+            }
+        case .starting:
+            ProgressView()
+                .tint(Design.Palette.text)
+                .controlSize(.large)
+        case .denied:
+            DesignEmptyState(
+                symbol: .film,
+                title: "Camera Access Is Off",
+                message: "Flushed Golf records your swings with the camera. Turn it on in Settings."
+            ) {
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
+            }
+        case let .unavailable(detail):
+            DesignEmptyState(
+                symbol: .warning,
+                title: "Camera Unavailable",
+                message: "The camera could not start. Close any other app using it and try again."
+            ) {
+                Button("Try Again") { Task { await retryCamera() } }
+                    .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
+            }
+            .accessibilityHint(detail)
+        }
+    }
+
+    /// The camera is there, or on its way: the screen has its controls. Without it the screen
+    /// says why and offers only the way out.
+    private var hasCamera: Bool {
+        cameraState == .running || cameraState == .starting
+    }
+
+    // MARK: - Controls
+
+    /// Only filming: close, the view and club, and help at the top; the checks under them; one
+    /// panel at the foot. Tempo Trainer, the TV help and Settings are on Swings.
+    private var controlsLayer: some View {
+        VStack(spacing: 0) {
+            topRow
+            if hasCamera, !session.isActive {
+                SetupChecks(level: level, viewModel: viewModel, conditions: conditions)
+                    .padding(.top, Design.Space.gap)
+            }
+            Spacer(minLength: 0)
+            if hasCamera {
+                // Fixed controls over the picture: their words grow with the text size, then hold,
+                // so the panel never takes the picture away
+                Group {
+                    if session.isActive { runningPanel } else { idlePanel }
+                }
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        }
+    }
+
+    private var topRow: some View {
+        HStack(spacing: Design.Space.tight) {
+            if session.isActive {
+                // What was chosen, said once; it can't be changed with a session running
+                GlassMenuLabel(title: setupTitle, opens: false)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("View and club")
+                    .accessibilityValue(setupTitle)
+            } else if hasCamera {
+                GlassRoundButton(symbol: .close, label: "Close camera") { navigation.showSwings() }
+                Spacer(minLength: 0)
+                setupMenu
+                Spacer(minLength: 0)
+                GlassRoundButton(symbol: .help, label: "How to film") { showSetupGuide = true }
+            } else {
+                PlainRoundButton(symbol: .close, label: "Close camera") { navigation.showSwings() }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, Design.Space.margin)
+        .padding(.top, Design.Space.tight)
+    }
+
+    /// Which side the camera is on, and the club: one control, both choices a tap away
+    private var setupMenu: some View {
+        Menu {
+            Picker("View", selection: angleBinding) {
+                Text("From Behind").tag(DetectedCameraView.downTheLine)
+                Text("Face On").tag(DetectedCameraView.faceOn)
+            }
+            Picker("Club", selection: clubBinding) {
+                ForEach(SimplifiedClubCategory.allCases, id: \.self) { club in
+                    Text(club.displayName).tag(Optional(club))
+                }
+            }
+        } label: {
+            GlassMenuLabel(title: setupTitle)
+        }
+        .accessibilityLabel("View and club")
+        .accessibilityValue(setupTitle)
+        .accessibilityIdentifier("practice.setup")
+    }
+
+    private var setupTitle: String {
+        PracticeText.setup(faceOn: viewModel?.selectedCameraAngle == .faceOn, club: viewModel?.selectedClubCategory)
+    }
+
+    /// Over the camera during a session: the question before a replay, then the replay
+    @ViewBuilder
+    private var sessionOverlays: some View {
+        if let swing = session.awaitingCall {
+            CallItFirstOverlay(
+                number: PracticeSessionController.numberToday(of: swing, modelContext: modelContext),
+                showsButtonHint: handsFree,
+                onCall: { session.call($0, modelContext: modelContext) }
+            )
+            .id(swing.id)
+            .transition(.opacity)
+            .zIndex(2)
+        }
+        if let swing = session.replaySwing {
+            PracticeReplayOverlay(
+                swing: swing,
+                onKeep: { session.replaySwing = nil },
+                onDelete: { session.delete(swing, modelContext: modelContext) }
+            )
+            // "Again" from the hands-free buttons starts the replay over
+            .id("\(swing.id)-\(session.replayAgainCount)")
+            .transition(.opacity)
+            .zIndex(2)
+        }
+    }
+
+    // MARK: - Panels
+
+    /// Before a session: the TV switch while a TV is connected, what the last session saved, and
+    /// one Start
+    private var idlePanel: some View {
+        DesignPanel {
+            // Only while a TV is connected, as Apple's scene accessory example does
+            if TVDisplayModel.shared.isAvailable {
+                TVToggle()
+            }
+            Toggle(isOn: $handsFree) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hands-Free Buttons")
+                        .font(Design.TextStyle.body)
+                        .foregroundStyle(Design.Palette.text)
+                    Text("Volume down or an AirPods click replays the last swing. Volume up keeps it.")
+                        .font(Design.TextStyle.note)
+                        .foregroundStyle(Design.Palette.secondText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Design.Palette.accent)
+            .frame(minHeight: Design.Space.target)
+            .accessibilityIdentifier("practice.handsFree")
+            Toggle(isOn: $callItFirst) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Call It First")
+                        .font(Design.TextStyle.body)
+                        .foregroundStyle(Design.Palette.text)
+                    Text("Say whether each swing felt good before you see it.")
+                        .font(Design.TextStyle.note)
+                        .foregroundStyle(Design.Palette.secondText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Design.Palette.accent)
+            .frame(minHeight: Design.Space.target)
+            .accessibilityIdentifier("practice.callItFirst")
+            if let saved = session.finishedSummary, saved > 0 {
+                HStack(spacing: Design.Space.gap) {
+                    Image(symbol: .check)
+                        .font(Design.TextStyle.body.weight(.semibold))
+                        .foregroundStyle(Design.Palette.accent)
+                        .accessibilityHidden(true)
+                    Text(PracticeText.finished(saved: saved, calledGood: session.calledGood))
+                        .font(Design.TextStyle.headline)
+                        .foregroundStyle(Design.Palette.text)
+                    Spacer(minLength: 0)
+                    Button("View") {
+                        session.finishedSummary = nil
+                        navigation.showSwings()
+                    }
+                    .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
+                    .accessibilityLabel("View the swings")
+                    .accessibilityIdentifier("practice.viewSaved")
+                }
+            }
+            Button {
+                guard let viewModel else { return }
+                session.start(viewModel: viewModel)
+            } label: {
+                Label("Start Session", symbol: .film)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DesignCapsuleButtonStyle())
+            .disabled(!startEnabled)
+            .accessibilityIdentifier("practice.start")
+
+            // The first swing is a practice swing: the phone checks the club stays in the picture
+            Button {
+                guard let viewModel else { return }
+                session.start(viewModel: viewModel, practiceSwingFirst: true)
+            } label: {
+                Text("Check With a Practice Swing")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
+            .disabled(!startEnabled)
+            .accessibilityIdentifier("practice.check")
+
+            Text("Each swing is saved on its own. Tap End when you're done.")
+                .font(Design.TextStyle.note)
+                .foregroundStyle(Design.Palette.secondText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// While a session runs: the swings saved and the last tempo, big enough to read from the
+    /// mat, what the phone is waiting for, and the way to stop
+    private var runningPanel: some View {
+        let count = session.savedSwings.count
+        return DesignPanel(spacing: 16) {
+            HStack(alignment: .bottom, spacing: Design.Space.gap) {
+                DesignBigNumber(value: "\(count)", label: count == 1 ? "swing saved" : "swings saved")
+                Spacer(minLength: 0)
+                if let tempo = PracticeText.lastTempo(session.savedSwings) {
+                    DesignBigNumber(value: tempo, label: "last tempo")
+                }
+            }
+            if cameraIsBlind {
+                DesignNote(text: "The camera isn't sending pictures, so a swing can't be seen. End the session, close Film and open it again.", onDismiss: nil)
+                    .accessibilityIdentifier("practice.blind")
+            }
+            // Waiting for a swing it can't see: say so (the voice says it too, once)
+            if viewModel?.golferOutOfSight == true, session.state == .ready, !cameraIsBlind {
+                DesignNote(text: PracticeText.outOfSight, onDismiss: nil)
+                    .accessibilityIdentifier("practice.outOfSight")
+            }
+            if let verdict = session.pictureVerdict {
+                // A tick in green when the whole swing is in; the warning otherwise
+                DesignNote(
+                    text: PracticeText.picture(verdict),
+                    symbol: verdict == .inFrame ? .check : .warning,
+                    tint: verdict == .inFrame ? Design.Palette.accent : Design.Palette.top,
+                    onDismiss: nil
+                )
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("practice.picture")
+            }
+            Text(PracticeText.state(recording: session.state == .recording, pictureCheck: session.pictureCheck))
+                .font(Design.TextStyle.sectionTitle)
+                .foregroundStyle(session.state == .recording ? Design.Palette.impact : Design.Palette.accent)
+                .accessibilityAddTraits(.updatesFrequently)
+                .accessibilityIdentifier("practice.state")
+            Button {
+                confirmEnd = true
+            } label: {
+                Text("End Session")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
+            .accessibilityIdentifier("practice.endSession")
+        }
+    }
+
+    // MARK: - Choices
+
+    private var clubBinding: Binding<SimplifiedClubCategory?> {
+        Binding(
+            get: { viewModel?.selectedClubCategory ?? .driver },
+            set: { viewModel?.selectedClubCategory = $0 }
+        )
+    }
+
+    private var angleBinding: Binding<DetectedCameraView> {
+        Binding(
+            get: { viewModel?.selectedCameraAngle == .faceOn ? .faceOn : .downTheLine },
+            set: { newValue in
+                viewModel?.selectedCameraAngle = newValue
+                UserDefaults.standard.set(newValue.rawValue, forKey: "lastCameraAngle")
+            }
+        )
+    }
+
+    // MARK: - Lifecycle
+
+    private func setUp() async {
+        guard viewModel == nil else { return }
+        let newViewModel = CaptureViewModel(
+            cameraService: camera,
+            metadataExtractor: MetadataExtractor(),
+            thumbnailGenerator: ThumbnailGenerator(),
+            modelContext: modelContext,
+            services: services
+        )
+        // Nothing records until Start session
+        newViewModel.triggerMode = .manual
+        if newViewModel.selectedClubCategory == nil {
+            newViewModel.selectedClubCategory = .driver
+        }
+        let savedAngle = UserDefaults.standard.string(forKey: "lastCameraAngle")
+        newViewModel.selectedCameraAngle = savedAngle == DetectedCameraView.faceOn.rawValue ? .faceOn : .downTheLine
+        viewModel = newViewModel
+
+        #if DEBUG
+            if Self.fakesCamera {
+                cameraState = .running
+                if let movie = Self.filmFromFile {
+                    await newViewModel.startCamera(fromFile: movie.url, speed: movie.speed, looks: movie.looks)
+                    newViewModel.showPoseOverlay = true
+                }
+                return
+            }
+        #endif
+
+        guard await Self.cameraPermissionGranted() else {
+            cameraState = .denied
+            return
+        }
+        // Asked before the camera starts, so the answer is known when the microphone is added.
+        // A "no" is fine: swings record without sound.
+        await Self.askForMicrophoneOnce()
+        FilmAudio.activate()
+        await newViewModel.startCamera()
+        if newViewModel.captureSession != nil, newViewModel.error == nil {
+            let opened = camera
+            Task { FilmLog.note("camera opened (\(Self.buildName))\n  " + (await opened.diagnostics())) }
+            cameraState = .running
+            // The body in the picture, for the framing check
+            newViewModel.showPoseOverlay = true
+        } else {
+            FilmLog.note("camera could not start: \(newViewModel.error ?? "no reason given")")
+            cameraState = .unavailable(newViewModel.error ?? "The camera could not start.")
+            newViewModel.error = nil
+        }
+    }
+
+    private func retryCamera() async {
+        viewModel?.cleanup()
+        viewModel = nil
+        camera = CameraService()
+        cameraState = .starting
+        await setUp()
+    }
+
+    #if DEBUG
+        /// Development only (`--fake-camera`): the simulator has no camera, so the screen says
+        /// "Camera Unavailable" and none of its other states can be looked at or tested there.
+        /// With this option it behaves as if the camera were running, over a still picture;
+        /// with `--tv-fake-swing` as well, a session can be walked through to the replay.
+        static let fakesCamera = ProcessInfo.processInfo.arguments.contains("--fake-camera")
+
+        /// Development only (`--film-from <movie> [--film-speed 0.25] [--film-looks <track>]`, with
+        /// `--fake-camera`): a movie filmed upright on a phone plays into the camera service in
+        /// place of the camera. `--film-looks` gives the looks saved for it (`LiveSwingTrack`),
+        /// for the simulator, where the pose check can't run.
+        static let filmFromFile: (url: URL, speed: Double, looks: URL?)? = {
+            let arguments = ProcessInfo.processInfo.arguments
+            func value(after flag: String) -> String? {
+                guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+                return arguments[index + 1]
+            }
+            guard let movie = value(after: "--film-from") else { return nil }
+            let speed = value(after: "--film-speed").flatMap(Double.init) ?? 1
+            return (URL(fileURLWithPath: movie), speed, value(after: "--film-looks").map { URL(fileURLWithPath: $0) })
+        }()
+    #else
+        static let fakesCamera = false
+        static let filmFromFile: (url: URL, speed: Double, looks: URL?)? = nil
+    #endif
+
+    private func resumeCameraIfNeeded() {
+        guard cameraState == .running, !Self.fakesCamera else { return }
+        let camera = camera
+        let earlier = cameraWork
+        // One at a time and in order: leaving and coming straight back must end with the camera on
+        cameraWork = Task {
+            await earlier?.value
+            FilmAudio.activate()
+            await camera.startAndWait()
+        }
+    }
+
+    /// Leaving the tab or the app: save a swing in progress, disarm, and stop the camera.
+    private func pauseForBackground() async {
+        if let viewModel, session.isActive {
+            await session.end(viewModel: viewModel, modelContext: modelContext)
+        }
+        guard cameraState == .running, !Self.fakesCamera else { return }
+        let camera = camera
+        let earlier = cameraWork
+        cameraWork = Task {
+            await earlier?.value
+            await camera.stopAndWait()
+            FilmAudio.deactivate()
+        }
+    }
+
+    private static func askForMicrophoneOnce() async {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .audio)
+        }
+    }
+
+    /// "1.0 (12)", for the film log
+    private static var buildName: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "version \(version) (\(build))"
+    }
+
+    private static func cameraPermissionGranted() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: true
+        case .notDetermined: await AVCaptureDevice.requestAccess(for: .video)
+        default: false
+        }
+    }
+}
+
+// MARK: - PracticeText
+
+/// What the filming screen says, worked out apart from the views
+enum PracticeText {
+    /// During a session, when the camera has found nobody in the picture for a few seconds
+    static let outOfSight = "The camera can't see you. Stand where your whole swing is in the picture."
+
+    /// What the phone is doing or waiting for, during a session
+    static func state(recording: Bool, pictureCheck: PracticeSessionController.PictureCheck?) -> String {
+        if recording { return "Recording" }
+        switch pictureCheck {
+        case .waiting: return "Make a practice swing"
+        case .checking: return "Checking the picture"
+        case nil: return "Address the ball and swing"
+        }
+    }
+
+    /// What a practice swing showed: whether the club stayed in the picture. Shown and spoken.
+    ///
+    /// Said once. Whatever the verdict, the swings that follow are filmed and kept (the owner,
+    /// 22 Nov 2026): until then a club that left the picture asked for another practice swing,
+    /// and every swing made while it kept asking was taken for one and removed.
+    static func picture(_ verdict: ClubInFrame) -> String {
+        func place(_ side: ClubInFrame.Side) -> String { side.place }
+        switch verdict {
+        case .inFrame:
+            return "Your whole swing is in the picture."
+        case let .onlyJust(side):
+            return "Your club only just stays in the picture \(place(side)). A little further back would be safer."
+        case let .out(sides):
+            return "Your club left the picture \(place(sides.first ?? .top)). Move the phone back if you can."
+        case .noClub:
+            return "The club couldn't be followed."
+        }
+    }
+
+    /// After a session: "5 swings saved", and how many the golfer called good when they called any
+    static func finished(saved: Int, calledGood: Int) -> String {
+        let swings = saved == 1 ? "1 swing saved" : "\(saved) swings saved"
+        return calledGood > 0 ? swings + " · \(calledGood) called good" : swings
+    }
+
+    /// "From Behind · Irons": the view and the club, on the one control that sets both
+    static func setup(faceOn: Bool, club: SimplifiedClubCategory?) -> String {
+        (faceOn ? "Face On" : "From Behind") + " · " + (club ?? .driver).displayName
+    }
+
+    /// The newest swing's tempo. A swing just saved is still being analysed: until it has been,
+    /// the swing before it stays up. A swing that has been analysed and has no tempo (no swing
+    /// was found in it, or its analysis failed) shows none: until 22 Nov 2026 the number of an
+    /// earlier swing stayed up under "last tempo" as if it were this one's.
+    static func lastTempo(_ swings: [RecordedSwing]) -> String? {
+        for swing in swings.reversed() {
+            if let ratio = swing.decodedMetrics?.tempoRatio, ratio.isFinite, ratio > 0 {
+                return SwingText.tempo(Double(ratio))
+            }
+            guard swing.isProcessing else { return nil }
+        }
+        return nil
+    }
+
+    /// Under "End the Session?"
+    static func saved(_ count: Int) -> String {
+        count == 0 ? "No swings saved yet." : count == 1 ? "1 swing saved." : "\(count) swings saved."
+    }
+}
+
+// MARK: - HandsFreeButtons
+
+/// The phone's volume buttons and an AirPods click, while the camera runs. On its own so the
+/// compiler is told which of the system's several forms of this is meant.
+/// Writes what the system says about the camera to the log file, where it can be read off the
+/// phone afterwards: nothing recorded it when filming saw no pictures on 20 Nov 2026.
+private struct CameraEventLog: ViewModifier {
+    private static let center = NotificationCenter.default
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(Self.center.publisher(for: AVCaptureSession.wasInterruptedNotification), perform: interrupted)
+            .onReceive(Self.center.publisher(for: AVCaptureSession.interruptionEndedNotification), perform: interruptionEnded)
+            .onReceive(Self.center.publisher(for: AVCaptureSession.runtimeErrorNotification), perform: failed)
+            .onReceive(Self.center.publisher(for: AVCaptureSession.didStopRunningNotification), perform: stopped)
+            .onReceive(Self.center.publisher(for: AVCaptureSession.didStartRunningNotification), perform: started)
+    }
+
+    private func interrupted(_ note: Notification) {
+        let reason: String
+        if let value = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int {
+            reason = String(value)
+        } else {
+            reason = "unknown"
+        }
+        FilmLog.note("camera interrupted, reason " + reason)
+    }
+
+    private func interruptionEnded(_ note: Notification) {
+        FilmLog.note("camera interruption ended")
+    }
+
+    private func failed(_ note: Notification) {
+        let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+        FilmLog.note("camera runtime error: " + (error?.description ?? "unknown"))
+    }
+
+    private func stopped(_ note: Notification) {
+        FilmLog.note("camera stopped running")
+    }
+
+    private func started(_ note: Notification) {
+        FilmLog.note("camera started running")
+    }
+}
+
+private struct HandsFreeButtons: ViewModifier {
+    let isEnabled: Bool
+    let first: () -> Void
+    let second: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onCameraCaptureEvent(isEnabled: isEnabled, primaryAction: primary, secondaryAction: secondary)
+    }
+
+    /// A press counts when the button comes up
+    private func primary(_ event: AVCaptureEvent) {
+        if event.phase == .ended { first() }
+    }
+
+    private func secondary(_ event: AVCaptureEvent) {
+        if event.phase == .ended { second() }
+    }
+}
+
+// MARK: - TVToggle
+
+/// The practice screen on a connected TV, or a plain copy of the phone. Remembered.
+private struct TVToggle: View {
+    @Bindable private var tv = TVDisplayModel.shared
+
+    var body: some View {
+        Toggle(isOn: $tv.showOnTV) {
+            Label("Practice Screen on the TV", symbol: .tv)
+                .font(Design.TextStyle.body)
+                .foregroundStyle(Design.Palette.text)
+        }
+        .tint(Design.Palette.accent)
+        .frame(minHeight: Design.Space.target)
+        .accessibilityIdentifier("tv.showOnTV")
+    }
+}
+
+// MARK: - TVBridge
+
+/// Keeps a connected TV's screen fed from the filming screen: the session's state, its newest
+/// swing, the running camera, and the plane line found live at address. A view of its own so the
+/// camera screen's body stays small enough to compile.
+private struct TVBridge: View {
+    let session: PracticeSessionController
+    let viewModel: CaptureViewModel?
+    let cameraRunning: Bool
+    let cameraHint: String
+
+    var body: some View {
+        let tv = TVDisplayModel.shared
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            // The TV's practice screen, offered while this screen is up (iOS 27 scene accessory)
+            .sceneAccessory {
+                ExternalNonInteractiveAccessory(isEnabled: Binding(get: { tv.showOnTV }, set: { tv.showOnTV = $0 })) {
+                    TVScreen()
+                }
+                .onAvailabilityChange { tv.availabilityChanged($0) }
+            }
+            .onAppear { TVTrace.note("tv.registered") }
+            .onDisappear { TVTrace.note("tv.released") }
+            .onChange(of: session.state, initial: true) { _, _ in syncTV() }
+            .onChange(of: session.savedSwings.last?.id) { _, _ in syncTV() }
+            .onChange(of: session.replayAgainCount) { _, _ in syncTV() }
+            .onChange(of: session.awaitingCall?.id) { _, _ in syncTV() }
+            .onChange(of: session.savedSwings.last?.feelCall) { _, _ in syncTV() }
+            .onChange(of: session.savedSwings.last?.isFavorite) { _, _ in syncTV() }
+            .onChange(of: TVDisplayModel.shared.isShowing) { _, _ in syncTV() }
+            .onChange(of: cameraRunning) { _, _ in syncTV() }
+            .onChange(of: cameraHint) { _, _ in syncTV() }
+            .onChange(of: viewModel?.selectedCameraAngle) { _, _ in syncTV() }
+            .onChange(of: viewModel?.liveClubReading?.frameIndex) { _, _ in feedPlaneLine() }
+    }
+
+    /// What a connected TV shows: the session's state and its newest swing.
+    private func syncTV() {
+        let tv = TVDisplayModel.shared
+        switch session.state {
+        case .idle: tv.stage = .waiting
+        case .ready: tv.stage = .ready
+        case .recording: tv.stage = .recording
+        }
+        // After End session the last swing stays up; a new session starts clean
+        if session.isActive || !session.savedSwings.isEmpty {
+            tv.swing = session.savedSwings.last
+            tv.swingNumber = session.savedSwings.count
+        }
+        tv.isAskingCall = session.awaitingCall != nil
+        tv.lastCall = session.savedSwings.last?.feelCall.flatMap(PracticeSessionController.FeelCall.init(rawValue:))?.said
+        tv.replayAgainCount = session.replayAgainCount
+        tv.isLastSwingKept = session.savedSwings.last?.isFavorite ?? false
+        // The switch can only be changed between sessions, so reading it here is enough
+        tv.showsHandsFreeHint = PracticeSessionController.HandsFree.isOn && session.isActive
+        tv.captureSession = cameraRunning ? viewModel?.captureSession : nil
+        tv.cameraHint = cameraHint
+        // The live club head is found only for a TV's plane line, only from behind (the line means
+        // nothing face on), and never while a swing is being recorded at 240 fps
+        let wantsLine = tv.isShowing && cameraRunning && session.state != .recording
+            && viewModel?.selectedCameraAngle != .faceOn
+        if viewModel?.showClubOverlay != wantsLine { viewModel?.showClubOverlay = wantsLine }
+        if viewModel?.selectedCameraAngle == .faceOn { tv.planeLine.clear() }
+    }
+
+    /// One live reading of the club head and the body, for the plane line a TV shows. A frame
+    /// with no head is passed on too: it ends the head's time at rest, so a head that goes and
+    /// comes back has to rest again before the line is taken.
+    private func feedPlaneLine() {
+        guard let viewModel, let reading = viewModel.liveClubReading else { return }
+        TVDisplayModel.shared.planeLine.update(
+            club: reading, body: viewModel.currentPoseKeypoints, isLeftHanded: UserPreferences.shared.handedness == .left
+        )
+    }
+}
+
+#if DEBUG
+    // MARK: - DebugFakeSwingButton
+
+    /// Development only (`--tv-fake-swing`), for the on-device TV test: during a session, hands a
+    /// saved swing to the session as if it had just been recorded, by the same path as a real one
+    /// (`CaptureViewModel.lastProcessedSwing`), so the phone's replay, the voice and the TV all
+    /// react as they would. Each tap takes the next older swing in the library, so the TV changes
+    /// each time. It never changes or deletes a swing.
+    private struct DebugFakeSwingButton: View {
+        let session: PracticeSessionController
+        let viewModel: CaptureViewModel?
+        @Environment(\.modelContext) private var modelContext
+        @State private var taps = 0
+
+        var body: some View {
+            if session.isActive, ProcessInfo.processInfo.arguments.contains("--tv-fake-swing") {
+                GlassTextButton(title: "Fake swing", action: handOver)
+                    .accessibilityIdentifier("debug.fakeSwing")
+                    .padding(.top, 140)
+                    .padding(.trailing, Design.Space.margin)
+            }
+        }
+
+        private func handOver() {
+            var newest = FetchDescriptor<RecordedSwing>(sortBy: [SortDescriptor(\.recordedAt, order: .reverse)])
+            newest.fetchLimit = taps + 1
+            guard let swings = try? modelContext.fetch(newest), let swing = swings.last else {
+                TVTrace.note("fake.swing", "library empty")
+                return
+            }
+            taps += 1
+            TVTrace.note("fake.swing", "\(swing.id)")
+            viewModel?.lastProcessedSwing = swing
+        }
+    }
+#endif
+
+// MARK: - SetupChecks
+
+/// The set-up, checked, as chips on the picture: the phone's tilt from its motion sensor and the
+/// framing from the body the camera sees. Reads the two fast-changing things itself so only this
+/// view redraws with them.
+private struct SetupChecks: View {
+    let level: DeviceLevelMonitor
+    let viewModel: CaptureViewModel?
+    let conditions: FilmingConditions
+
+    var body: some View {
+        let framing = FramingCheck.judge(pose: viewModel?.currentPoseKeypoints, faceOn: viewModel?.selectedCameraAngle == .faceOn)
+        VStack(spacing: Design.Space.tight) {
+            check(level.isLevel, level.isLevel ? "Phone is level" : (level.isAvailable ? levelHint : "Checking level"))
+            check(framing.isOK, framing.text)
+            // Storage, heat and light only when something is wrong
+            ForEach(conditions.warnings(isLowLight: viewModel?.autoDetectState?.isLowLight ?? false), id: \.text) { warning in
+                check(false, warning.text)
+            }
+        }
+        .padding(.horizontal, Design.Space.margin)
+    }
+
+    private func check(_ isOK: Bool, _ text: String) -> some View {
+        GlassChip(text: text, symbol: isOK ? .check : .warning, tint: isOK ? Design.Palette.accent : Design.Palette.top)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel((isOK ? "OK: " : "Check: ") + text)
+    }
+
+    private var levelHint: String {
+        if abs(level.rollDegrees) > 3 {
+            return level.rollDegrees > 0 ? "Tilt the top left" : "Tilt the top right"
+        }
+        return level.pitchDegrees > 0 ? "Tilt the top back" : "Tilt the top forward"
+    }
+}

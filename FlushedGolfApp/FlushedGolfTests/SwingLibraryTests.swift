@@ -1,0 +1,910 @@
+import CoreMedia
+@testable import FlushedGolf
+import FlushedGolfCore
+import SwiftData
+import XCTest
+
+/// Library sessions, tiles and import cards (SwingSessions.swift, SwingTiles.swift, SwingPreview.swift, ImportViews.swift)
+@MainActor
+final class SwingLibraryTests: XCTestCase {
+    private func swing(at date: Date, club: String? = "Driver (1W - 3W)") -> RecordedSwing {
+        let swing = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).mov"), frameRate: 240, duration: 3)
+        swing.recordedAt = date
+        swing.club = club
+        return swing
+    }
+
+    private func date(day: Int, hour: Int, minute: Int) -> Date {
+        var components = DateComponents()
+        components.year = 2026
+        components.month = 10
+        components.day = day
+        components.hour = hour
+        components.minute = minute
+        return Calendar.current.date(from: components)!
+    }
+
+    // MARK: - Sessions
+
+    func testSessions_splitOnThirtyMinuteGapsAndDays() {
+        let swings = [
+            swing(at: date(day: 31, hour: 13, minute: 23)),
+            swing(at: date(day: 31, hour: 13, minute: 29)),
+            swing(at: date(day: 31, hour: 14, minute: 3)), // 34 minutes later: new session
+            swing(at: date(day: 30, hour: 23, minute: 50)),
+            swing(at: date(day: 31, hour: 0, minute: 5)) // 15 minutes later, but the next day
+        ]
+        let sessions = SwingSession.sessions(visible: swings, all: swings)
+
+        XCTAssertEqual(sessions.map(\.tiles.count), [1, 2, 1, 1])
+        XCTAssertEqual(sessions[0].tiles.first?.swing.recordedAt, date(day: 31, hour: 14, minute: 3), "Newest session first")
+        XCTAssertEqual(sessions[1].start, date(day: 31, hour: 13, minute: 23))
+        XCTAssertEqual(sessions[1].end, date(day: 31, hour: 13, minute: 29))
+    }
+
+    func testSessions_numberSwingsWithinTheirDayEvenWhenFiltered() {
+        let first = swing(at: date(day: 31, hour: 13, minute: 23), club: "7 Iron")
+        let second = swing(at: date(day: 31, hour: 13, minute: 25))
+        let third = swing(at: date(day: 31, hour: 13, minute: 27), club: "7 Iron")
+        let all = [first, second, third]
+
+        let irons = SwingSession.sessions(visible: [first, third], all: all)
+        XCTAssertEqual(irons.flatMap(\.tiles).map(\.number), [3, 1], "Numbers come from the whole day, newest first")
+    }
+
+    func testSessionClub_majorityOrMixed() {
+        let driverSession = SwingSession.sessions(
+            visible: [
+                swing(at: date(day: 31, hour: 10, minute: 0)),
+                swing(at: date(day: 31, hour: 10, minute: 1)),
+                swing(at: date(day: 31, hour: 10, minute: 2), club: "7 Iron")
+            ],
+            all: []
+        )
+        XCTAssertEqual(driverSession.first?.club, "Driver")
+
+        let mixed = SwingSession.sessions(
+            visible: [
+                swing(at: date(day: 31, hour: 10, minute: 0)),
+                swing(at: date(day: 31, hour: 10, minute: 1), club: "7 Iron")
+            ],
+            all: []
+        )
+        XCTAssertEqual(mixed.first?.club, "Mixed")
+
+        let none = SwingSession.sessions(visible: [swing(at: date(day: 31, hour: 10, minute: 0), club: nil)], all: [])
+        XCTAssertNil(none.first?.club)
+    }
+
+    func testSessionTimeRange_singleSwingShowsOneTime() {
+        let single = SwingSession.sessions(visible: [swing(at: date(day: 31, hour: 14, minute: 3))], all: [])
+        XCTAssertFalse(single[0].timeRange.contains("–"))
+        let pair = SwingSession.sessions(
+            visible: [swing(at: date(day: 31, hour: 13, minute: 23)), swing(at: date(day: 31, hour: 13, minute: 29))],
+            all: []
+        )
+        XCTAssertTrue(pair[0].timeRange.contains("–"))
+    }
+
+    func testSessions_emptyInput() {
+        XCTAssertTrue(SwingSession.sessions(visible: [], all: []).isEmpty)
+    }
+
+    /// A session is when the golfer practised. Hiding a swing with a chip or a search used to
+    /// split the session in two where the hidden swing had bridged a gap (found 19 Nov 2026).
+    func testSessions_hidingASwingDoesNotSplitItsSession() {
+        let first = swing(at: date(day: 31, hour: 13, minute: 0), club: "7 Iron")
+        let hidden = swing(at: date(day: 31, hour: 13, minute: 20))
+        let last = swing(at: date(day: 31, hour: 13, minute: 40), club: "7 Iron")
+
+        let sessions = SwingSession.sessions(visible: [first, last], all: [first, hidden, last])
+        XCTAssertEqual(sessions.count, 1, "40 minutes apart, but one session with the hidden swing between them")
+        XCTAssertEqual(sessions[0].tiles.count, 2)
+        XCTAssertEqual(sessions[0].total, 3)
+    }
+
+    func testSessions_aSessionWithNothingToShowIsLeftOut() {
+        let morning = swing(at: date(day: 31, hour: 9, minute: 0))
+        let evening = swing(at: date(day: 31, hour: 18, minute: 0), club: "7 Iron")
+
+        let sessions = SwingSession.sessions(visible: [evening], all: [morning, evening])
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(sessions[0].tiles.first?.swing.id, evening.id)
+        XCTAssertEqual(sessions[0].total, 1)
+    }
+
+    /// The number the phone says and shows for a swing is the number on its tile
+    func testNumberToday_isTheNumberOnTheTile() throws {
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let first = swing(at: date(day: 31, hour: 10, minute: 0))
+        let second = swing(at: date(day: 31, hour: 10, minute: 5))
+        for swing in [first, second] { context.insert(swing) }
+        try context.save()
+
+        XCTAssertEqual(PracticeSessionController.numberToday(of: first, modelContext: context), 1)
+        XCTAssertEqual(PracticeSessionController.numberToday(of: second, modelContext: context), 2)
+        let tiles = SwingSession.sessions(visible: [first, second], all: [first, second]).flatMap(\.tiles)
+        XCTAssertEqual(tiles.first { $0.swing.id == second.id }?.number, 2, "the same number as on its tile")
+    }
+
+    func testSessionSummary_saysWhatIsShownAndWhatIsHidden() {
+        let irons = [
+            swing(at: date(day: 31, hour: 13, minute: 0), club: "7 Iron"),
+            swing(at: date(day: 31, hour: 13, minute: 5), club: "7 Iron")
+        ]
+        let driver = swing(at: date(day: 31, hour: 13, minute: 10))
+        let all = irons + [driver]
+
+        let everything = SwingSession.sessions(visible: all, all: all)[0]
+        XCTAssertEqual(everything.summary(starredOnly: false), "3 swings · 7 Iron")
+
+        let filtered = SwingSession.sessions(visible: [driver], all: all)[0]
+        XCTAssertEqual(filtered.summary(starredOnly: false), "1 of 3 swings · Driver")
+        XCTAssertEqual(filtered.summary(starredOnly: true), "1 starred of 3 swings")
+
+        let single = SwingSession.sessions(visible: [driver], all: [driver])[0]
+        XCTAssertEqual(single.summary(starredOnly: false), "1 swing · Driver")
+    }
+
+    // MARK: - Preview
+
+    func testSampledIndices_keepsEverythingWhenShort() {
+        XCTAssertEqual(SwingPreview.sampledIndices(count: 5, maximum: 80), [0, 1, 2, 3, 4])
+        XCTAssertEqual(SwingPreview.sampledIndices(count: 0, maximum: 80), [])
+    }
+
+    func testSampledIndices_evenWithEnds() {
+        let indices = SwingPreview.sampledIndices(count: 1000, maximum: 80)
+        XCTAssertEqual(indices.count, 80)
+        XCTAssertEqual(indices.first, 0)
+        XCTAssertEqual(indices.last, 999)
+        XCTAssertEqual(indices, indices.sorted())
+        XCTAssertEqual(Set(indices).count, 80, "No index twice")
+    }
+
+    func testBuild_withoutAnalysisIsEmpty() {
+        let preview = SwingPreview.build(analysisCache: nil, clubs: nil, fps: 240, aspect: 9.0 / 16.0)
+        XCTAssertTrue(preview.path.isEmpty)
+        XCTAssertTrue(preview.speeds.isEmpty)
+        XCTAssertNil(preview.tracked)
+    }
+
+    func testBuild_corruptDataIsEmpty() {
+        let junk = Data("not json".utf8)
+        let preview = SwingPreview.build(analysisCache: junk, clubs: junk, fps: 240, aspect: 1)
+        XCTAssertTrue(preview.path.isEmpty)
+    }
+
+    /// Where the top and impact fall on a tile's path, which colours it by part of the swing
+    func testPartIndex_firstPointAtOrAfterTheMoment() {
+        XCTAssertEqual(SwingPreview.partIndex(in: [10, 20, 30, 40], at: 20), 1)
+        XCTAssertEqual(SwingPreview.partIndex(in: [10, 20, 30, 40], at: 25), 2)
+        XCTAssertEqual(SwingPreview.partIndex(in: [10, 20, 30, 40], at: 99), 3, "the path stops before it: its last point")
+        XCTAssertNil(SwingPreview.partIndex(in: [], at: 5))
+    }
+
+    // MARK: - Rows
+
+    /// A row says which swing it is, what it showed and what to work on: the two lines its own
+    /// screen rests on, saved with the preview
+    func testARowCarriesTheSwingsOwnTwoLines() {
+        let swing = swing(at: date(day: 31, hour: 13, minute: 58), club: "Irons (4i - 9i)")
+        var preview = SwingPreview(path: [], speeds: [])
+        preview.finding = "Tempo 3.6:1. Tour players average about 3:1."
+        preview.action = "Work on: keep the backswing moving to the top."
+
+        let lines = SwingTile.rowLines(for: swing, number: 2, preview: preview)
+        XCTAssertTrue(lines.title.hasPrefix("Swing 2 · "))
+        XCTAssertTrue(lines.title.hasSuffix(" · Irons"))
+        XCTAssertEqual(lines.finding, "Tempo 3.6:1. Tour players average about 3:1.")
+        XCTAssertEqual(lines.action, "Work on: keep the backswing moving to the top.")
+    }
+
+    /// A swing the golfer called before seeing it says so on its row
+    func testARowShowsTheGolfersCall() {
+        let swing = swing(at: date(day: 31, hour: 13, minute: 58), club: "Irons (4i - 9i)")
+        let preview = SwingPreview(path: [], speeds: [])
+        XCTAssertFalse(SwingTile.rowLines(for: swing, number: 2, preview: preview).title.contains("Called"))
+        swing.feelCall = "good"
+        XCTAssertTrue(SwingTile.rowLines(for: swing, number: 2, preview: preview).title.hasSuffix(" · Irons · Called good"))
+        swing.feelCall = "not"
+        XCTAssertTrue(SwingTile.rowLines(for: swing, number: 2, preview: preview).title.hasSuffix(" · Called not good"))
+    }
+
+    /// With no swing found there are no findings to repeat: the row says so, as the tile does
+    func testARowWithNoSwingFoundSaysSo() {
+        let swing = swing(at: date(day: 31, hour: 10, minute: 0))
+        var preview = SwingPreview(path: [], speeds: [])
+        preview.foundSwing = false
+        preview.finding = "never shown"
+        let lines = SwingTile.rowLines(for: swing, number: 1, preview: preview)
+        XCTAssertEqual(lines.finding, "No swing was found in this video.")
+        XCTAssertEqual(lines.action, "Open it to see why.")
+
+        XCTAssertEqual(SwingTile.rowLines(for: swing, number: 1, preview: nil).finding, "", "nothing is said before the preview is read")
+        swing.isProcessing = true
+        XCTAssertEqual(SwingTile.rowLines(for: swing, number: 1, preview: preview).finding, "Analysing…")
+        XCTAssertNil(SwingTile.rowLines(for: swing, number: 1, preview: preview).action)
+    }
+
+    /// A stored analysis of 240 frames at 120 a second with a swing found in it. On `cutOff` the
+    /// detector's box round the club runs to the top of the picture with its head mark below
+    /// it: the club is cut off there, as on the owner's indoor swings of 22 Nov 2026. On
+    /// `onBorder` the head's mark sits on the picture's top border: the head has gone out there.
+    /// With `startUnseenUntil` the swing's start was not seen.
+    private func analysis(
+        clubCutOffOn cutOff: Range<Int>, markOnBorderOn onBorder: Range<Int> = 0 ..< 0, startUnseenUntil: TimeInterval? = nil
+    ) throws -> Data {
+        var frames: [Int: FrameData] = [:]
+        for index in 0 ..< 240 {
+            let time = Double(index) / 120
+            var frame = FrameData(
+                frameIndex: index, timestamp: time, presentationTime: CMTime(value: Int64(index), timescale: 120), pixelBuffer: nil, frameRate: 120
+            )
+            let head = CGPoint(x: 0.3 + 0.001 * Double(index), y: onBorder.contains(index) ? 0.004 : 0.2)
+            let box = cutOff.contains(index) || onBorder.contains(index)
+                ? CGRect(x: 0.2, y: 0, width: 0.4, height: 0.5)
+                : CGRect(x: 0.25, y: 0.1, width: 0.3, height: 0.4)
+            let headBox = CGRect(x: head.x - 0.01, y: head.y - 0.01, width: 0.02, height: 0.02)
+            frame.club = ClubDetection(frameIndex: index, timestamp: time, components: [
+                ClubComponent(type: .clubHead, boundingBox: headBox, mask: nil, confidence: 0.7),
+                ClubComponent(type: .whole, boundingBox: box, mask: nil, confidence: 0.7)
+            ])
+            frames[index] = frame
+        }
+        var analysis = SwingAnalysisResult(version: 2, frames: frames, completionFrame: 200, cameraView: .downTheLine)
+        analysis.clubSwing = SwingFinder.Swing(
+            address: CGPoint(x: 0.8, y: 0.75), takeaway: .init(frameIndex: 40, time: 40.0 / 120), top: .init(frameIndex: 150, time: 150.0 / 120),
+            impact: .init(frameIndex: 200, time: 200.0 / 120), peakImageSpeed: 5, addressHands: CGPoint(x: 0.5, y: 0.5),
+            startUnseenUntil: startUnseenUntil
+        )
+        return try JSONEncoder().encode(analysis)
+    }
+
+    /// A head that went to the picture's edge and came back keeps its path, with a gap where its
+    /// mark sat on the border (three range swings of 20 Nov 2026 had lost theirs whole)
+    func testASwingWhoseClubWentToTheEdgeKeepsItsPathWithAGap() throws {
+        let stored = try analysis(clubCutOffOn: 0 ..< 0, markOnBorderOn: 100 ..< 110)
+        let preview = SwingPreview.build(analysisCache: stored, clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertTrue(preview.foundSwing)
+        XCTAssertGreaterThan(preview.path.count, 10)
+        XCTAssertFalse(preview.path.contains { ClubInFrame.isOnBorder($0) }, "nothing drawn where the mark was on the border")
+        let gaps = try XCTUnwrap(preview.gaps)
+        XCTAssertEqual(gaps.count, 1, "one place where the line stops and starts again")
+        // Either side of it: the last point before the border and the first after
+        let gap = try XCTUnwrap(gaps.first)
+        XCTAssertEqual(preview.path[gap - 1].x, 0.399, accuracy: 0.005)
+        XCTAssertEqual(preview.path[gap].x, 0.41, accuracy: 0.005)
+        XCTAssertTrue(preview.finding?.hasPrefix("Tempo about") == true, "its findings are its own: \(preview.finding ?? "none")")
+        // And it survives being saved on the swing
+        let saved = try JSONDecoder().decode(SwingPreview.self, from: JSONEncoder().encode(preview))
+        XCTAssertEqual(saved.gaps, gaps)
+
+        // A swing in the picture throughout has no gaps
+        XCTAssertNil(SwingPreview.build(analysisCache: try analysis(clubCutOffOn: 0 ..< 0), clubs: nil, fps: 120, aspect: 9.0 / 16.0).gaps)
+        // A preview saved before gaps were known reads as having none, and is made again (version)
+        let old = try JSONDecoder().decode(SwingPreview.self, from: Data(#"{"version":8,"path":[],"speeds":[],"foundSwing":true}"#.utf8))
+        XCTAssertNil(old.gaps)
+        XCTAssertNotEqual(old.version, SwingPreview.currentVersion)
+    }
+
+    /// The video that is shared draws the path the swing's own screen draws: with the same gap
+    func testTheSharedVideosPathHasTheSameGap() throws {
+        let result = try JSONDecoder().decode(SwingAnalysisResult.self, from: analysis(clubCutOffOn: 0 ..< 0, markOnBorderOn: 100 ..< 110))
+        let points = VideoOverlayCompositor.buildClubTrailPoints(
+            analysisResult: result, videoFrame: CGRect(x: 0, y: 0, width: 1080, height: 1920), impactFrame: 200, frameRate: 120
+        )
+        XCTAssertGreaterThan(points.count, 100)
+        XCTAssertEqual(points.filter(\.afterGap).map(\.frameIndex), [110], "the line starts again where the head came back in")
+        XCTAssertFalse(points.contains { (100 ..< 110).contains($0.frameIndex) }, "nothing drawn where the mark was on the border")
+        XCTAssertFalse(ShareSwingSheet.clubLeftPicture(result), "the path can be shared")
+    }
+
+    /// With more points than a tile keeps, a gap between two kept points is still a gap
+    func testAGapSurvivesTheThinningOfATilesPath() throws {
+        // 240 frames, the mark on the border on 60 of them: about 175 points thinned to 80
+        let stored = try analysis(clubCutOffOn: 0 ..< 0, markOnBorderOn: 90 ..< 150)
+        let preview = SwingPreview.build(analysisCache: stored, clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertLessThanOrEqual(preview.path.count, SwingPreview.maximumPoints)
+        XCTAssertEqual(preview.gaps?.count, 1)
+    }
+
+    func testGapsAmongTheKeptPoints() {
+        // Ten points with a gap before the fifth and the eighth; every third is kept, and the last
+        let afterGap = [false, false, false, false, true, false, false, true, false, false]
+        XCTAssertEqual(SwingPreview.gaps(in: afterGap, kept: [0, 3, 6, 9]), [2, 3], "the kept points after each gap, by their place among the kept")
+        XCTAssertEqual(SwingPreview.gaps(in: afterGap, kept: Array(0 ..< 10)), [4, 7])
+        XCTAssertEqual(SwingPreview.gaps(in: [false, false, false], kept: [0, 2]), [])
+        XCTAssertEqual(SwingPreview.gaps(in: [], kept: []), [])
+    }
+
+    /// The swing's start not seen: no tempo on its row, and the reason in its place
+    func testASwingWhoseStartWasNotSeenHasNoTempoAndSaysSo() throws {
+        let stored = try analysis(clubCutOffOn: 0 ..< 0, startUnseenUntil: 0.5)
+        let preview = SwingPreview.build(analysisCache: stored, clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertTrue(preview.foundSwing)
+        XCTAssertGreaterThan(preview.path.count, 10, "its path is drawn as ever")
+        XCTAssertFalse(preview.finding?.contains("Tempo about") ?? true, "\(preview.finding ?? "none")")
+    }
+
+    /// A club head that left the picture while the swing was made has no path to draw, and its
+    /// row says so in place of findings from one (the owner, 22 Nov 2026)
+    func testASwingWhoseClubLeftThePictureHasNoPathAndSaysSo() throws {
+        let left = SwingPreview.build(analysisCache: try analysis(clubCutOffOn: 100 ..< 110), clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertTrue(left.foundSwing)
+        XCTAssertTrue(left.path.isEmpty, "no path of a head that was not in the picture")
+        XCTAssertEqual(left.finding, "The club head left the picture at the top, so its path isn't drawn.")
+        XCTAssertEqual(left.action, "Move the phone back or lower so the whole swing fits.")
+
+        // The same swing with the club in the picture throughout keeps its path and its findings
+        let stayed = SwingPreview.build(analysisCache: try analysis(clubCutOffOn: 0 ..< 0), clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertGreaterThan(stayed.path.count, 10)
+        XCTAssertTrue(stayed.finding?.hasPrefix("Tempo about") == true)
+
+        // Leaving in the follow-through takes nothing from the path up to the ball
+        let after = SwingPreview.build(analysisCache: try analysis(clubCutOffOn: 210 ..< 230), clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertGreaterThan(after.path.count, 10)
+    }
+
+    func testTheReviewsTwoLinesForAClubThatLeftThePicture() {
+        let observed = SwingObservations(
+            tempo: .init(ratio: 3.0, backswing: 0.75, downswing: 0.25),
+            pathMissing: .clubLeftPicture, planeMissing: .clubLeftPicture, leaving: .cutOff([.left, .top])
+        )
+        let note = SwingCoaching.written(for: observed)
+        XCTAssertEqual(
+            ReviewSummary.finding(observed, focus: note.focus), "The club head left the picture on the left, so its path isn't drawn."
+        )
+        // Said as it is: where the phone stands is not something to work on in the swing
+        XCTAssertEqual(ReviewSummary.action(cue: note.cue, focus: note.focus), "Move the phone back or lower so the whole swing fits.")
+    }
+
+    /// A preview saved before this was known is made again. So is one saved before the path had
+    /// gaps (23 Nov 2026): it holds a path joined across them, or none where there is one now.
+    func testAPreviewFromBeforeTheClubLeftThePictureRuleIsNotUsed() {
+        XCTAssertEqual(SwingPreview.currentVersion, 9)
+    }
+
+    /// No analysis: no lines made up
+    func testBuild_withoutAnalysisHasNoFindings() {
+        let preview = SwingPreview.build(analysisCache: nil, clubs: nil, fps: 240, aspect: 9.0 / 16.0)
+        XCTAssertNil(preview.finding)
+        XCTAssertNil(preview.action)
+    }
+
+    func testBuild_withoutAFoundSwingSaysSo() {
+        let preview = SwingPreview.build(analysisCache: nil, clubs: nil, fps: 240, aspect: 9.0 / 16.0)
+        XCTAssertFalse(preview.foundSwing)
+        XCTAssertNil(preview.topIndex)
+        XCTAssertNil(preview.impactIndex)
+    }
+
+    /// A preview saved before the redesign has no parts, so it is built again, not drawn as it is
+    func testPreviewSavedBeforeTheRedesignIsNotUsed() {
+        let old = Data(#"{"version":3,"path":[[0.1,0.2],[0.3,0.4]],"speeds":[0,1],"tracked":0.9}"#.utf8)
+        let decoded = try? JSONDecoder().decode(SwingPreview.self, from: old)
+        XCTAssertTrue(decoded == nil || decoded?.version != SwingPreview.currentVersion)
+    }
+
+    // MARK: - Tiles
+
+    func testTileFooter_saysWhatIsHappeningBeforeTheClub() {
+        let ordinary = swing(at: date(day: 31, hour: 10, minute: 0))
+        XCTAssertEqual(SwingTile.footer(for: ordinary, preview: nil), "Driver")
+
+        let found = SwingPreview(path: [], speeds: [], tracked: nil, topIndex: 1, impactIndex: 2, foundSwing: true)
+        XCTAssertEqual(SwingTile.footer(for: ordinary, preview: found), "Driver")
+
+        let none = SwingPreview(path: [], speeds: [], tracked: nil, foundSwing: false)
+        XCTAssertEqual(SwingTile.footer(for: ordinary, preview: none), "No swing found")
+
+        ordinary.isProcessing = true
+        XCTAssertEqual(SwingTile.footer(for: ordinary, preview: none), "Analysing")
+    }
+
+    // MARK: - Compare
+
+    /// Choosing the other swing: by day, newest first, however many sessions a day had
+    func testSwingDays_groupSessionsOfOneDay() {
+        let morning = swing(at: date(day: 31, hour: 9, minute: 0))
+        let evening = swing(at: date(day: 31, hour: 18, minute: 0))
+        let before = swing(at: date(day: 30, hour: 12, minute: 0))
+        let all = [morning, evening, before]
+
+        let days = SwingDay.days(visible: all, all: all)
+        XCTAssertEqual(days.map(\.tiles.count), [2, 1], "two sessions on the 31st are one day")
+        XCTAssertEqual(days[0].tiles.map(\.number), [2, 1], "newest first, numbered within the day")
+        XCTAssertEqual(days[0].tiles.first?.swing.id, evening.id)
+
+        let withoutOne = SwingDay.days(visible: [morning, before], all: all)
+        XCTAssertEqual(withoutOne.map(\.tiles.count), [1, 1], "the swing being compared is left out")
+        XCTAssertEqual(withoutOne[0].tiles.first?.number, 1, "and the others keep their numbers")
+    }
+
+    func testCompareLabelNamesTheSwingAndItsDay() {
+        XCTAssertEqual(CompareText.label(name: "Swing 4", recordedAt: Date()), "Swing 4 · Today")
+        XCTAssertTrue(CompareText.label(name: "Swing 2", recordedAt: date(day: 31, hour: 10, minute: 0)).hasPrefix("Swing 2 · "))
+    }
+
+    /// A swing with no swing found has no numbers to compare
+    func testCompareNumbers_areNilWithoutAMeasuredSwing() {
+        let numbers = CompareText.numbers(nil)
+        XCTAssertNil(numbers.tempo)
+        XCTAssertNil(numbers.timing)
+        XCTAssertEqual(CompareText.spoken(label: "Swing 1 · Today", metrics: nil), "Swing 1 · Today, no swing found")
+    }
+
+    // MARK: - Deleting
+
+    /// The swing videos' folder and the files in it are set to be available while the phone is
+    /// locked (after its first unlock). Set to "complete", saving or analysing a swing failed when
+    /// the phone locked part-way, and tests that wrote there failed whenever this Mac's screen
+    /// was locked (found 20 Nov 2026). What a file's level is and whether it can be changed
+    /// depend on the device being unlocked, so the levels here are given, not read.
+    func testSwingVideosAreSetToStayAvailableWhileThePhoneIsLocked() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("protection-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = folder.appendingPathComponent("old.mov")
+        let fine = folder.appendingPathComponent("fine.mov")
+        try Data([1, 2, 3]).write(to: old)
+        try Data([4, 5, 6]).write(to: fine)
+
+        var changed: [String] = []
+        SwingFileProtection.apply(
+            to: folder,
+            current: { $0.lastPathComponent == "fine.mov" ? SwingFileProtection.level : .complete },
+            set: { changed.append($0.lastPathComponent) }
+        )
+        // The folder (so new files take the level) and the file that had another; not the one
+        // already right
+        XCTAssertEqual(Set(changed), [folder.lastPathComponent, "old.mov"])
+        XCTAssertEqual(SwingFileProtection.level, .completeUntilFirstUserAuthentication)
+
+        // One that can't be changed (the phone is locked) doesn't stop the rest
+        struct Locked: Error {}
+        var tried = 0
+        SwingFileProtection.apply(to: folder, current: { _ in .complete }, set: { _ in
+            tried += 1
+            throw Locked()
+        })
+        XCTAssertEqual(tried, 3)
+    }
+
+    /// A deleted swing is out of the saved library before its video goes: another reader of the
+    /// same store no longer finds it. The file used to go first with nothing saved, and closing
+    /// the app straight after brought the swing back with no video (found 20 Nov 2026).
+    @MainActor
+    func testADeletedSwingIsSavedAsGoneAndItsVideoRemoved() throws {
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let gone = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/delete-test-\(UUID().uuidString).mov"), frameRate: 240, duration: 3)
+        let kept = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/delete-test-\(UUID().uuidString).mov"), frameRate: 240, duration: 3)
+        context.insert(gone)
+        context.insert(kept)
+        try context.save()
+        for swing in [gone, kept] {
+            try Data([1, 2, 3]).write(to: swing.videoURL)
+        }
+        defer { try? FileManager.default.removeItem(at: kept.videoURL) }
+        let goneVideo = gone.videoURL
+        let keptID = kept.id
+
+        XCTAssertTrue(SwingDeletion.delete(gone, in: context))
+
+        let saved = try ModelContext(container).fetch(FetchDescriptor<RecordedSwing>())
+        XCTAssertEqual(saved.map(\.id), [keptID], "the deletion is saved, not only pending in the screen's own context")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: goneVideo.path), "its video is removed")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: kept.videoURL.path), "and nothing else is")
+    }
+
+    // MARK: - Hands-free buttons
+
+    /// The first button shows the session's last swing again; the second keeps it, which stars it
+    @MainActor
+    func testHandsFreeButtonsActOnTheLastSwingOfTheSession() throws {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey) }
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let first = swing(at: date(day: 31, hour: 10, minute: 0))
+        let last = swing(at: date(day: 31, hour: 10, minute: 2))
+        context.insert(first); context.insert(last)
+
+        let session = PracticeSessionController(state: .ready, savedSwings: [first, last])
+        session.replayAgain()
+        XCTAssertEqual(session.replaySwing?.id, last.id)
+        XCTAssertEqual(session.replayAgainCount, 1)
+        session.replayAgain()
+        XCTAssertEqual(session.replayAgainCount, 2, "each press starts it over")
+
+        XCTAssertEqual(session.toggleKeep(modelContext: context), true)
+        XCTAssertTrue(last.isFavorite)
+        XCTAssertFalse(first.isFavorite, "only the last swing")
+        XCTAssertEqual(session.toggleKeep(modelContext: context), false, "pressed again, the star comes off")
+    }
+
+    /// Outside a session, with no swing yet, or while a swing is being recorded, a press does nothing
+    @MainActor
+    func testHandsFreeButtonsDoNothingWithoutASwingToActOn() throws {
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let one = swing(at: date(day: 31, hour: 10, minute: 0))
+        context.insert(one)
+
+        let idle = PracticeSessionController(state: .idle, savedSwings: [one])
+        idle.replayAgain()
+        XCTAssertNil(idle.replaySwing)
+        XCTAssertNil(idle.toggleKeep(modelContext: context))
+        XCTAssertFalse(one.isFavorite)
+
+        let empty = PracticeSessionController(state: .ready, savedSwings: [])
+        empty.replayAgain()
+        XCTAssertEqual(empty.replayAgainCount, 0)
+        XCTAssertNil(empty.toggleKeep(modelContext: context))
+
+        let recording = PracticeSessionController(state: .recording, savedSwings: [one])
+        recording.replayAgain()
+        XCTAssertNil(recording.replaySwing, "a replay would cover the swing being filmed")
+    }
+
+    // MARK: - Call it first
+
+    @MainActor
+    private func sessionAwaitingACall() throws -> (PracticeSessionController, RecordedSwing, ModelContext) {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        UserDefaults.standard.set(true, forKey: PracticeSessionController.CallItFirst.key)
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let swing = swing(at: Date())
+        context.insert(swing)
+        let session = PracticeSessionController(state: .ready, savedSwings: [])
+        session.swingSaved(swing, modelContext: context)
+        return (session, swing, context)
+    }
+
+    private func forgetPracticeSettings() {
+        UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey)
+        UserDefaults.standard.removeObject(forKey: PracticeSessionController.CallItFirst.key)
+    }
+
+    /// The replay is held until the golfer says; the call is saved with the swing, then it plays
+    @MainActor
+    func testCallItFirst_holdsTheReplayAndSavesTheCall() throws {
+        defer { forgetPracticeSettings() }
+        let (session, swing, context) = try sessionAwaitingACall()
+        XCTAssertEqual(session.awaitingCall?.id, swing.id)
+        XCTAssertNil(session.replaySwing, "not shown until the golfer has said")
+
+        session.secondButton(modelContext: context)
+        XCTAssertEqual(swing.feelCall, "good", "volume up is yes")
+        XCTAssertNil(session.awaitingCall)
+        XCTAssertEqual(session.replaySwing?.id, swing.id, "then the replay")
+        XCTAssertEqual(session.calledGood, 1)
+        XCTAssertFalse(swing.isFavorite, "answering the question is not keeping the swing")
+
+        let (other, second, otherContext) = try sessionAwaitingACall()
+        other.firstButton(modelContext: otherContext)
+        XCTAssertEqual(second.feelCall, "not", "volume down is no")
+        XCTAssertEqual(other.replayAgainCount, 0, "and not 'again'")
+        XCTAssertEqual(other.calledGood, 0)
+    }
+
+    /// No answer in time: the replay plays and nothing is recorded as said
+    @MainActor
+    func testCallItFirst_noAnswerSavesNothing() throws {
+        defer { forgetPracticeSettings() }
+        let (session, swing, context) = try sessionAwaitingACall()
+        session.call(nil, modelContext: context)
+        XCTAssertNil(swing.feelCall)
+        XCTAssertEqual(session.replaySwing?.id, swing.id)
+        // A late press is an ordinary button again
+        session.secondButton(modelContext: context)
+        XCTAssertNil(swing.feelCall, "the question has gone: volume up now keeps the swing")
+        XCTAssertTrue(swing.isFavorite)
+    }
+
+    /// The next swing starting ends the question; switched off, the replay comes straight away
+    @MainActor
+    func testCallItFirst_givesWayToTheNextSwingAndCanBeOff() throws {
+        defer { forgetPracticeSettings() }
+        let (session, swing, context) = try sessionAwaitingACall()
+        session.recordingChanged(isRecording: true)
+        XCTAssertNil(session.awaitingCall)
+        session.call(.good, modelContext: context)
+        XCTAssertNil(swing.feelCall, "too late to call a swing once the next has started")
+
+        UserDefaults.standard.set(false, forKey: PracticeSessionController.CallItFirst.key)
+        let off = PracticeSessionController(state: .ready, savedSwings: [])
+        off.swingSaved(swing, modelContext: context)
+        XCTAssertNil(off.awaitingCall)
+        XCTAssertEqual(off.replaySwing?.id, swing.id)
+    }
+
+    func testTheSessionsSummaryCountsTheGoodCalls() {
+        XCTAssertEqual(PracticeText.finished(saved: 1, calledGood: 0), "1 swing saved")
+        XCTAssertEqual(PracticeText.finished(saved: 12, calledGood: 7), "12 swings saved · 7 called good")
+        XCTAssertEqual(PracticeSessionController.FeelCall.good.said, "You said: good")
+        XCTAssertEqual(PracticeSessionController.FeelCall(rawValue: "not")?.said, "You said: not good")
+    }
+
+    // MARK: - The practice swing
+
+    /// A swing whose analysed club path is an ellipse `across` wide around the middle of the picture
+    private func analysedSwing(across: CGFloat) throws -> RecordedSwing {
+        let swing = swing(at: Date())
+        let clubs = (0 ..< 400).map { index -> ClubDetection in
+            let angle = CGFloat(index) / 400 * 2 * .pi
+            let head = CGPoint(x: max(0.1, min(1, 0.5 + across * cos(angle))), y: 0.45 + 0.25 * sin(angle))
+            let box = CGRect(x: head.x - 0.01, y: head.y - 0.01, width: 0.02, height: 0.02)
+            return ClubDetection(
+                frameIndex: index,
+                timestamp: Double(index) / 240,
+                components: [ClubComponent(type: .clubHead, boundingBox: box, mask: nil, confidence: 0.9)]
+            )
+        }
+        swing.clubs = try JSONEncoder().encode(clubs)
+        return swing
+    }
+
+    private func swings(in context: ModelContext) throws -> [RecordedSwing] {
+        try context.fetch(FetchDescriptor<RecordedSwing>())
+    }
+
+    /// The practice swing is judged and thrown away; the swing after it is kept like any other
+    func testAPracticeSwingIsCheckedAndThrownAwayAndTheNextSwingIsKept() async throws {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        UserDefaults.standard.set(false, forKey: PracticeSessionController.CallItFirst.key)
+        defer { forgetPracticeSettings() }
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let earlier = swing(at: date(day: 31, hour: 9, minute: 0))
+        context.insert(earlier)
+
+        let session = PracticeSessionController(state: .ready, savedSwings: [])
+        session.askForAPracticeSwing()
+        XCTAssertEqual(session.pictureCheck, .waiting)
+
+        let practice = try analysedSwing(across: 0.3)
+        context.insert(practice)
+        try context.save()
+        session.swingSaved(practice, modelContext: context)
+        XCTAssertEqual(session.pictureCheck, .checking)
+        XCTAssertTrue(session.savedSwings.isEmpty, "a practice swing is not a saved swing")
+        XCTAssertNil(session.replaySwing, "and is not replayed")
+
+        await MainThread.wait(upTo: .seconds(5)) { session.pictureVerdict != nil }
+        XCTAssertEqual(session.pictureVerdict, .inFrame)
+        XCTAssertNil(session.pictureCheck, "the check is over: the next swing counts")
+        XCTAssertEqual(try swings(in: context).map(\.id), [earlier.id], "only the practice swing is removed")
+
+        let real = try analysedSwing(across: 0.3)
+        context.insert(real)
+        try context.save()
+        session.swingSaved(real, modelContext: context)
+        XCTAssertEqual(session.savedSwings.map(\.id), [real.id])
+        XCTAssertNil(session.pictureVerdict, "the note goes when the next swing is saved")
+        await MainThread.waitUntilQuiet()
+        XCTAssertEqual(Set(try swings(in: context).map(\.id)), [earlier.id, real.id], "a real swing is never thrown away")
+    }
+
+    /// The club left the picture: the golfer is told which side, once, and the swings that follow
+    /// are kept. (Until 22 Nov 2026 the check asked again, and removed every swing made while it
+    /// kept asking.)
+    func testAPracticeSwingThatLeavesThePictureIsSaidOnceAndSwingsAreThenKept() async throws {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        defer { forgetPracticeSettings() }
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let session = PracticeSessionController(state: .ready, savedSwings: [])
+        session.askForAPracticeSwing()
+
+        let practice = try analysedSwing(across: 0.6)
+        context.insert(practice)
+        try context.save()
+        session.swingSaved(practice, modelContext: context)
+        await MainThread.wait(upTo: .seconds(5)) { session.pictureVerdict != nil }
+        XCTAssertEqual(session.pictureVerdict, .out([.right]))
+        XCTAssertNil(session.pictureCheck, "the check is over: it does not ask again")
+        XCTAssertTrue(try swings(in: context).isEmpty, "the practice swing itself is not kept")
+        XCTAssertEqual(PracticeText.picture(.out([.right])), "Your club left the picture on the right. Move the phone back if you can.")
+        XCTAssertEqual(PracticeText.state(recording: false, pictureCheck: nil), PracticeText.state(recording: false, pictureCheck: session.pictureCheck))
+
+        // The next swing is a swing: saved, counted, and still in the library afterwards
+        let real = try analysedSwing(across: 0.6)
+        context.insert(real)
+        try context.save()
+        session.swingSaved(real, modelContext: context)
+        XCTAssertEqual(session.savedSwings.map(\.id), [real.id])
+        await MainThread.waitUntilQuiet()
+        XCTAssertEqual(try swings(in: context).map(\.id), [real.id], "a swing made after the check is never removed, whatever the check found")
+    }
+
+    /// With no analysed club path there is nothing to judge: the golfer is told, and filming goes on
+    func testAPracticeSwingWithNoClubPathIsSaidOnceAndSwingsAreThenKept() async throws {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        defer { forgetPracticeSettings() }
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let session = PracticeSessionController(state: .ready, savedSwings: [])
+        session.askForAPracticeSwing()
+        let practice = swing(at: Date())
+        context.insert(practice)
+        try context.save()
+        session.swingSaved(practice, modelContext: context)
+        await MainThread.wait(upTo: .seconds(5)) { session.pictureVerdict != nil }
+        XCTAssertEqual(session.pictureVerdict, .noClub)
+        XCTAssertNil(session.pictureCheck)
+        XCTAssertEqual(PracticeText.picture(.noClub), "The club couldn't be followed.")
+
+        let real = swing(at: Date())
+        context.insert(real)
+        try context.save()
+        session.swingSaved(real, modelContext: context)
+        await MainThread.waitUntilQuiet()
+        XCTAssertEqual(try swings(in: context).map(\.id), [real.id])
+    }
+
+    // MARK: - Waiting
+
+    /// A new clip brings a different thought from the last one, and every thought gets its turn
+    func testTheNextThoughtIsNeverTheOneJustShown() {
+        var generator = SystemRandomNumberGenerator()
+        var last: Int?
+        var seen = Set<Int>()
+        for _ in 0 ..< 2000 {
+            let pick = WaitingThoughts.next(after: last, using: &generator)
+            XCTAssertTrue(WaitingThoughts.all.indices.contains(pick))
+            XCTAssertNotEqual(pick, last, "the same thought twice running")
+            seen.insert(pick)
+            last = pick
+        }
+        XCTAssertEqual(seen.count, WaitingThoughts.all.count, "every thought is shown sooner or later")
+        XCTAssertEqual(WaitingThoughts.next(after: 3, count: 1, using: &generator), 0, "one thought: that one")
+        XCTAssertEqual(WaitingThoughts.all.count, 25)
+        XCTAssertEqual(Set(WaitingThoughts.all.map(\.text)).count, 25, "no thought twice in the list")
+    }
+
+    // MARK: - Filming
+
+    func testFilmingSetupNamesTheViewAndTheClub() {
+        XCTAssertEqual(PracticeText.setup(faceOn: false, club: .irons), "From Behind · Irons")
+        XCTAssertEqual(PracticeText.setup(faceOn: true, club: .driver), "Face On · Driver")
+        XCTAssertEqual(PracticeText.setup(faceOn: false, club: nil), "From Behind · Driver", "no club chosen yet: the camera's default")
+    }
+
+    func testFilmingSavedLine() {
+        XCTAssertEqual(PracticeText.saved(0), "No swings saved yet.")
+        XCTAssertEqual(PracticeText.saved(1), "1 swing saved.")
+        XCTAssertEqual(PracticeText.saved(4), "4 swings saved.")
+    }
+
+    /// A swing just saved is still being analysed and has no tempo: nothing is shown for it
+    func testLastTempo_isNilUntilASwingHasOne() {
+        XCTAssertNil(PracticeText.lastTempo([]))
+        XCTAssertNil(PracticeText.lastTempo([swing(at: date(day: 31, hour: 10, minute: 0))]))
+    }
+
+    /// "Last tempo" is the newest swing's. While that one is being analysed the one before stays
+    /// up; once it has been analysed and has none, an earlier swing's number is not shown as its.
+    func testLastTempo_isNeverAnEarlierSwingsOnceTheNewestIsAnalysed() throws {
+        let found = SwingFinder.Swing(
+            address: .zero, takeaway: .init(frameIndex: 240, time: 1.0), top: .init(frameIndex: 456, time: 1.9),
+            impact: .init(frameIndex: 528, time: 2.2), peakImageSpeed: 5
+        )
+        let earlier = swing(at: date(day: 31, hour: 10, minute: 0))
+        earlier.metrics = try JSONEncoder().encode(
+            SwingMetrics(phases: SwingPhases(address: 240, top: 456, impact: 528), totalDuration: 2.6).withSwingTiming(from: found)
+        )
+        let itsTempo = try XCTUnwrap(PracticeText.lastTempo([earlier]))
+
+        let newest = swing(at: date(day: 31, hour: 10, minute: 5))
+        newest.isProcessing = true
+        XCTAssertEqual(PracticeText.lastTempo([earlier, newest]), itsTempo, "still being analysed: the last known tempo stays up")
+
+        newest.isProcessing = false
+        XCTAssertNil(PracticeText.lastTempo([earlier, newest]), "analysed, and no swing found in it: not the earlier swing's number")
+    }
+
+    func testReplayText() {
+        XCTAssertEqual(PracticeReplayText.chip(number: 4), "Swing 4 · ½×")
+        XCTAssertEqual(PracticeReplayText.saved(number: 4), "Swing 4 saved.")
+        XCTAssertEqual(PracticeReplayText.saved(number: nil), "Swing saved.")
+    }
+
+    // MARK: - Import cards
+
+    func testImportNote_splitsIntoWhatHappenedAndWhatToDo() throws {
+        let plain = try XCTUnwrap(SwingImporter.slowMotionNote(frameRate: 30, libraryBlocked: false))
+        let parts = ImportCards.parts(of: plain)
+        XCTAssertEqual(parts.main, "Not slow motion (30 fps): the club path works, but timing and the strike are less exact.")
+        XCTAssertEqual(parts.tip, "Use Slo-mo in the Camera app.")
+
+        let blocked = try XCTUnwrap(SwingImporter.slowMotionNote(frameRate: 30, libraryBlocked: true))
+        let blockedParts = ImportCards.parts(of: blocked)
+        XCTAssertEqual(blockedParts.main, "Imported at 30 fps, not in slow motion: Photos access is limited.")
+        XCTAssertEqual(blockedParts.tip, "Allow full access in Settings › Apps › Flushed Golf › Photos, then import it again.")
+
+        XCTAssertNil(ImportCards.parts(of: "One sentence.").tip)
+    }
+
+    func testImportCardTitle() {
+        XCTAssertEqual(ImportCards.title(count: 1), "Importing a Video")
+        XCTAssertEqual(ImportCards.title(count: 3), "Importing 3 Videos")
+        // A long recording: what the card says while its swings are found and saved
+        XCTAssertEqual(ImportText.finding(found: 0), "Looking for swings…")
+        XCTAssertEqual(ImportText.finding(found: 4), "Looking for swings… 4 found")
+        XCTAssertEqual(ImportCards.stage(.finding(progress: 0.3, found: 4)), "Looking for swings… 4 found")
+        XCTAssertEqual(ImportCards.fraction(.finding(progress: 0.3, found: 4)), 0.3)
+        XCTAssertEqual(ImportText.swing(3, of: 13), "Swing 3 of 13")
+        XCTAssertEqual(ImportText.partly(saved: 12, of: 13), "12 of 13 swings were imported from this video.")
+    }
+
+    /// Try Again on a failed import: the video goes back in the queue and is loaded again
+    func testImporterRetry_putsAFailedVideoBackInTheQueue() async throws {
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let importer = SwingImporter()
+        let missing = URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString).mov")
+
+        func waitForFailure() async throws {
+            for _ in 0 ..< 100 {
+                if case .failed = importer.jobs.first?.state { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTFail("the import of a missing file did not fail")
+        }
+
+        importer.start([.file(missing)], club: .irons, modelContext: container.mainContext)
+        try await waitForFailure()
+        XCTAssertFalse(importer.isBusy)
+
+        importer.retry(importer.jobs[0])
+        XCTAssertEqual(importer.jobs.count, 1, "the same video, not a second one")
+        XCTAssertTrue(importer.jobs[0].isActive, "back in the queue")
+        try await waitForFailure()
+
+        importer.dismiss(importer.jobs[0])
+        XCTAssertTrue(importer.jobs.isEmpty)
+    }
+
+    // MARK: - Opening when done
+
+    func testAVideoOnItsOwnOpensWhenDone_aBatchStaysOnSwings() throws {
+        let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let missing = URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString).mov")
+
+        let one = SwingImporter()
+        one.start([.file(missing)], club: .irons, modelContext: container.mainContext)
+        XCTAssertEqual(one.jobs.first?.opensWhenDone, true, "one video opens in review when it is done")
+
+        let batch = SwingImporter()
+        batch.start([.file(missing), .file(missing)], club: .irons, modelContext: container.mainContext)
+        XCTAssertEqual(batch.jobs.map(\.opensWhenDone), [false, false], "a batch stays on Swings")
+    }
+
+    /// A video still waiting when the library has gone fails, with its reason. It used to be
+    /// picked again at once, for ever, which froze the app (found 19 Nov 2026).
+    func testImporterWhoseLibraryHasGoneFailsRatherThanWaitingForEver() async throws {
+        let importer = SwingImporter()
+        let missing = URL(fileURLWithPath: "/nonexistent/\(UUID().uuidString).mov")
+        do {
+            let container = try ModelContainer(for: RecordedSwing.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+            importer.start([.file(missing), .file(missing)], club: .irons, modelContext: container.mainContext)
+        }
+        for _ in 0 ..< 100 where importer.isBusy {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(importer.isBusy, "every video has been dealt with")
+        XCTAssertEqual(importer.jobs.count, 2)
+        for job in importer.jobs {
+            guard case .failed = job.state else { return XCTFail("\(job.title) is \(job.state), not failed") }
+        }
+    }
+
+    func testPreviewRoundTrip() throws {
+        let preview = SwingPreview(path: [CGPoint(x: 0.1, y: 0.2), CGPoint(x: 0.3, y: 0.4)], speeds: [0, 1], tracked: 0.94)
+        let data = try JSONEncoder().encode(preview)
+        XCTAssertEqual(try JSONDecoder().decode(SwingPreview.self, from: data), preview)
+    }
+}

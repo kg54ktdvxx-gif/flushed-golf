@@ -1,0 +1,158 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+
+# Swift Package Manager
+.build/
+.build-diag/
+.swiftpm/
+Package.resolved
+
+# CocoaPods
+Pods/
+
+# Carthage
+Carthage/Build/
+
+# ML Training outputs (large model files)
+MLTraining/Outputs/
+MLTraining/Checkpoints/
+*.pt
+*.onnx
+# Source weights for shipping models are versioned on purpose (see MLTraining/Models/README.md)
+!MLTraining/Models/*/weights.pt
+
+# Python virtual environments
+MLTraining/.quantize_venv/
+MLTraining/venv/
+**/venv/
+**/.venv/
+__pycache__/
+*.pyc
+
+# CoreML models. Experiments stay out of git; shipping models are versioned on purpose,
+# because this rule is how every model was lost in 2026 (see Docs/RESTART_REVIEW.md).
+*.mlpackage/
+*.mlpackage.bak/
+!MLTraining/Models/*/*.mlpackage/
+
+# Test videos (large files)
+TestVideos/*.mp4
+TestVideos/*.mov
+TestVideos/*.MOV
+FlushedGolfCore/Tests/**/Resources/*.mp4
+
+# TestVideos development artifacts
+TestVideos/*.swift
+TestVideos/*.png
+TestVideos/*.analysis.json
+TestVideos/run_local_test.sh
+
+# Claude conversation data
+.claude/
+.agents/
+
+# MCP / Claude Code tool configs (per-machine paths)
+.mcp.json
+.xcodebuildmcp/
+
+# ML model checkout dirs (download separately, too large for git)
+MLTraining/MotionBERT/
+
+# Environment/secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.p8
+Secrets.swift
+secrets.json
+credentials.json
+GoogleService-Info.plist
+*.xcconfig.local
+
+# API Keys and Credentials
+**/APIKeys.swift
+**/Credentials.swift
+
+# Keychain exports
+*.keychain
+*.keychain-db
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/**/*.png
+fastlane/test_output
+
+# Code coverage
+*.xcresult
+coverage/
+.coverage
+
+# Temporary files
+*.tmp
+*.swp
+*~
+
+# Build logs and outputs
+build*.log
+errors.txt
+build_output.txt
+*.log.bak
+project.pbxproj.bak
+project.pbxproj.bak2
+
+# Archive directories
+Disabled-Code/
+Docs/Archive/
+
+# Project-specific large directories
+Images/
+landing-page/
+
+# IDE
+.idea/
+.vscode/
+MLTraining/Datasets/*.zip
+MLTraining/Datasets/*.tar.gz
+MLTraining/Datasets/RedditSwingVideos/
+MLTraining/Datasets/CaddieSet/
+MLTraining/Datasets/annotation_review/
+MLTraining/Datasets/copy-paste-augmented/
+MLTraining/Datasets/golf-club-keypoints-v4-clean/
+MLTraining/Datasets/golf-club-keypoints-v4-groundtruth/
+MLTraining/Datasets/golf-club-keypoints-v4/
+MLTraining/Datasets/golf-club-keypoints-v5-merged/
+MLTraining/Datasets/golf-club-keypoints-v6-extremity/
+MLTraining/Datasets/golf-swing-analyzer-keypoints/
+# YOLO labels cache (binary, contains local paths)
+**/labels.cache
+
+# TestVideos build artifacts
+TestVideos/analyze_swingnet_quality_test
+MLTraining/Datasets/golf-club-tracking-5vqff-v2/
+
+# Owner clips and PipelineDiagnostics outputs (large, personal); Git LFS later
+TestVideos/CaptureProbe/
+
+# The owner's swing videos: no real video in git (19 Nov 2026)
+
+# This Mac's devices and signing (23 Nov 2026), and the owner's footage under its new name
+Scripts/local.env
+Own Swings/
+FlushedGolfApp/Signing.local.xcconfig

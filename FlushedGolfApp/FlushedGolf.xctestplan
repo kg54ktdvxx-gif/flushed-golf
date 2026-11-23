@@ -1,0 +1,119 @@
+{
+  "configurations" : [
+    {
+      "id" : "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D",
+      "name" : "Unit Tests",
+      "options" : {
+        "codeCoverageEnabled" : true,
+        "maximumTestRepetitions" : 1,
+        "parallelizationEnabled" : true,
+        "testExecutionOrdering" : "random"
+      },
+      "testTargets" : [
+        {
+          "skippedTests" : [
+            "CaptureToAnalysisTests",
+            "ComponentSnapshotTests",
+            "KeypointModelIntegrationTests",
+            "MLRegressionTests",
+            "ModelIntegrationTests",
+            "PerformanceTests",
+            "ScreenSnapshotTests",
+            "VideoAnalysisPipelineTests"
+          ],
+          "target" : {
+            "containerPath" : "container:FlushedGolf.xcodeproj",
+            "identifier" : "815D0803A78807BA6A1A02A3",
+            "name" : "FlushedGolfTests"
+          }
+        }
+      ]
+    },
+    {
+      "id" : "B2C3D4E5-F6A7-4B5C-9D0E-1F2A3B4C5D6E",
+      "name" : "Integration Tests",
+      "options" : {
+        "codeCoverageEnabled" : false,
+        "environmentVariableEntries" : [
+          {
+            "key" : "INTEGRATION_TEST_MODE",
+            "value" : "1"
+          }
+        ],
+        "maximumTestRepetitions" : 1,
+        "parallelizationEnabled" : false,
+        "testExecutionOrdering" : "random",
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:FlushedGolf.xcodeproj",
+          "identifier" : "815D0803A78807BA6A1A02A3",
+          "name" : "FlushedGolfTests"
+        }
+      },
+      "testTargets" : [
+        {
+          "selectedTests" : [
+            "CaptureToAnalysisTests",
+            "KeypointModelIntegrationTests",
+            "MLRegressionTests",
+            "ModelIntegrationTests",
+            "VideoAnalysisPipelineTests"
+          ],
+          "target" : {
+            "containerPath" : "container:FlushedGolf.xcodeproj",
+            "identifier" : "815D0803A78807BA6A1A02A3",
+            "name" : "FlushedGolfTests"
+          }
+        }
+      ]
+    },
+    {
+      "id" : "C3D4E5F6-A7B8-4C5D-0E1F-2A3B4C5D6E7F",
+      "name" : "Performance Tests",
+      "options" : {
+        "codeCoverageEnabled" : false,
+        "environmentVariableEntries" : [
+          {
+            "key" : "PERFORMANCE_TEST_MODE",
+            "value" : "1"
+          }
+        ],
+        "maximumTestRepetitions" : 5,
+        "parallelizationEnabled" : false,
+        "testExecutionOrdering" : "random",
+        "targetForVariableExpansion" : {
+          "containerPath" : "container:FlushedGolf.xcodeproj",
+          "identifier" : "815D0803A78807BA6A1A02A3",
+          "name" : "FlushedGolfTests"
+        }
+      },
+      "testTargets" : [
+        {
+          "selectedTests" : [
+            "PerformanceTests"
+          ],
+          "target" : {
+            "containerPath" : "container:FlushedGolf.xcodeproj",
+            "identifier" : "815D0803A78807BA6A1A02A3",
+            "name" : "FlushedGolfTests"
+          }
+        }
+      ]
+    }
+  ],
+  "defaultOptions" : {
+    "codeCoverageEnabled" : true,
+    "defaultTestExecutionTimeAllowance" : 60,
+    "maximumTestExecutionTimeAllowance" : 300,
+    "testTimeoutsEnabled" : true
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:FlushedGolf.xcodeproj",
+        "identifier" : "815D0803A78807BA6A1A02A3",
+        "name" : "FlushedGolfTests"
+      }
+    }
+  ],
+  "version" : 1
+}

@@ -1,0 +1,6 @@
+{"note": "By-eye verdicts on sample_path.py's 270 tiles of the 17 Nov swings (22 Nov 2026). Every tile not listed is ON (the ring's centre on the head). EDGE: ring touches the head, centre off it. OFF: ring clear of the head. HIDDEN: head not visible, the point is a guess. NONE: no path point. truth: the head's place in the frame's own pixels where the path was off and the head could be found.",
+ "EDGE": ["0B2","0B4","0T","0D1","1B2","1B4","1D4","2B2","2B4","2D2","5F1","6D1","6F2","7F2","9B2","9D4","10B2","10D4","11F2","11F3","11D4","16D3","17D3"],
+ "OFF": ["1T","1D1","2T","2D1","3T","3D1","3B2","4B2","5B2","4F2","5F2"],
+ "HIDDEN": ["2F3","3F2","8F3"],
+ "NONE": ["5D3","7F3"],
+ "truth": {"1T": [390,772], "1D1": [385,757], "2T": [745,1585], "2D1": [778,1538], "3T": [447,745], "3D1": [450,752], "5D3": [864,1407]}}

@@ -1,0 +1,54 @@
+{
+  "description": "PyTorch reference for the shipped club keypoint model (YOLO11n-pose, v11, MLTraining/Models/golf-club-keypoints-v11/weights.pt). Frames since 23 Nov 2026: three 640x640 crops, below the shoulders, of the owner's own down-the-line range swing of 17 Nov 2026 (address, takeaway, early backswing; frames 150, 330 and 360 of the 1080x1920 clip, crop x 220-860, y 980-1620), never trained on. Keypoints are normalised top-left-origin (x, y).",
+  "frameSize": 640,
+  "frames": [
+    {
+      "file": "club_keypoint_ref_address.jpg",
+      "confidence": 0.933,
+      "grip": [
+        0.48795,
+        0.03189
+      ],
+      "shaft": [
+        0.61108,
+        0.19286
+      ],
+      "clubHead": [
+        0.73115,
+        0.32378
+      ]
+    },
+    {
+      "file": "club_keypoint_ref_takeaway.jpg",
+      "confidence": 0.886,
+      "grip": [
+        0.5014,
+        0.04518
+      ],
+      "shaft": [
+        0.5754,
+        0.16313
+      ],
+      "clubHead": [
+        0.64974,
+        0.26639
+      ]
+    },
+    {
+      "file": "club_keypoint_ref_backswing.jpg",
+      "confidence": 0.838,
+      "grip": [
+        0.49869,
+        0.01693
+      ],
+      "shaft": [
+        0.5196,
+        0.07941
+      ],
+      "clubHead": [
+        0.5421,
+        0.13886
+      ]
+    }
+  ]
+}
