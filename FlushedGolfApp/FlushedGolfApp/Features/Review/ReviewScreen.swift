@@ -39,6 +39,10 @@ final class ReviewPresenter {
 struct ReviewScreen: View {
     let swing: RecordedSwing
     var animationNamespace: Namespace.ID?
+    /// The Swings list as it was shown, top to bottom: a sideways swipe on the video moves along it
+    var order: [UUID] = []
+    /// Opens the swing beside this one (`SwingReviewDestination` swaps it in place); nil: no swiping
+    var onOpenNeighbour: ((UUID, ReviewSwipe) -> Void)?
 
     @State private var viewModel: VideoPlayerViewModel
     @State private var presenter = ReviewPresenter()
@@ -89,9 +93,26 @@ struct ReviewScreen: View {
     @Environment(\.services) private var services
     @Environment(NavigationRouter.self) private var router: NavigationRouter?
 
-    init(swing: RecordedSwing, namespace: Namespace.ID? = nil) {
+    /// Pinch to zoom on the video, and where the current pinch or pan began
+    @State private var zoom = ReviewZoom()
+    @State private var pinchStart: ReviewZoom?
+    @State private var dragStart: ReviewZoom?
+    /// A pinch happened during the current drag: its end is not a swipe
+    @State private var dragSawPinch = false
+    /// How far the video follows a sideways drag at 1× before the swipe decides
+    @State private var swipeNudge: CGFloat = 0
+    /// The faint arrows that say a swipe opens the next swing: shown when the swing opens (and so
+    /// after each swipe, which opens a new screen), gone after `SwipeHint.shownFor`
+    @State private var swipeHintShown = true
+
+    init(
+        swing: RecordedSwing, namespace: Namespace.ID? = nil,
+        order: [UUID] = [], onOpenNeighbour: ((UUID, ReviewSwipe) -> Void)? = nil
+    ) {
         self.swing = swing
         self.animationNamespace = namespace
+        self.order = order
+        self.onOpenNeighbour = onOpenNeighbour
         _viewModel = State(initialValue: ViewModelStore.shared.getOrCreateViewModel(for: swing))
     }
 
@@ -162,17 +183,43 @@ struct ReviewScreen: View {
             ZStack(alignment: .topLeading) {
                 Design.Palette.ground
                 ReviewVideo(
-                    viewModel: viewModel, drawingState: drawingState, size: frame.size, isDrawing: isDrawing
+                    viewModel: viewModel, drawingState: drawingState, size: frame.size, isDrawing: isDrawing,
+                    zoom: zoom, onResetZoom: resetZoom,
+                    labelArea: Self.labelArea(insets: insets, frame: frame, container: container),
+                    swingName: menuTitle
                 )
-                .offset(x: frame.minX, y: frame.minY)
-                controls(restTop: restTop, safeTop: insets.top, raised: top < restTop - 20)
+                // Drawing keeps every touch for the canvas: no pinch, pan or swipe then
+                .gesture(magnify(in: frame.size), isEnabled: !isDrawing)
+                .simultaneousGesture(drag(in: frame.size, originX: frame.minX), isEnabled: !isDrawing)
+                .accessibilityZoomAction { action in
+                    let factor: CGFloat = action.direction == .zoomIn ? 1.5 : 1 / 1.5
+                    let centre = CGPoint(x: frame.width / 2, y: frame.height / 2)
+                    zoom = ReviewZoom.pinched(from: zoom, by: factor, anchor: centre, in: frame.size)
+                }
+                .accessibilityActions {
+                    if canSwipe(.previous) { Button("Newer swing") { open(.previous) } }
+                    if canSwipe(.next) { Button("Older swing") { open(.next) } }
+                }
+                .offset(x: frame.minX + swipeNudge, y: frame.minY)
+                // The owner, 29 Nov 2026: swiping to the next swing "is not clear to the user"
+                SwipeHint(
+                    newer: canSwipe(.previous), older: canSwipe(.next),
+                    isShown: swipeHintShown && !zoom.isZoomed && !isDrawing && top >= restTop - 20
+                )
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX + swipeNudge, y: frame.minY)
+                controls(restTop: restTop, insets: insets, raised: top < restTop - 20)
             }
             .frame(width: container.width, height: container.height, alignment: .topLeading)
             .ignoresSafeArea()
             .onChange(of: restTop, initial: true) { _, new in restTopSeen = new }
+            .task {
+                try? await Task.sleep(for: .seconds(SwipeHint.shownFor))
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { swipeHintShown = false }
+            }
         }
         .environment(\.colorScheme, .dark)
-        .navigationTransition(.zoom(sourceID: swing.id, in: animationNamespace ?? Namespace().wrappedValue))
+        .modifier(ZoomBack(sourceID: swing.id, namespace: animationNamespace))
         .navigationBarHidden(true)
         .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $sheetShown, onDismiss: {
@@ -317,7 +364,10 @@ struct ReviewScreen: View {
     /// Back, share and more at the top; frame step, speed and the tools at the bottom, above the
     /// resting sheet. The bottom groups step aside while the sheet is up, and a moment after
     /// playback starts. While drawing: undo, redo, delete and Done at the top, frame step below.
-    private func controls(restTop: CGFloat, safeTop: CGFloat, raised: Bool) -> some View {
+    ///
+    /// The side insets count too: on an iPhone Duo's outer screen the status bar and the camera are
+    /// a column at the right, and until 28 Nov 2026 Share, More and Done sat under them.
+    private func controls(restTop: CGFloat, insets: EdgeInsets, raised: Bool) -> some View {
         VStack(alignment: .leading, spacing: Design.Space.tight) {
             if isDrawing {
                 HStack(alignment: .top, spacing: Design.Space.tight) {
@@ -336,6 +386,14 @@ struct ReviewScreen: View {
                     GlassRoundButton(symbol: .back, label: "Back to swings") { close() }
                         .accessibilityIdentifier("review.back")
                     Spacer()
+                    if zoom.isZoomed {
+                        // As the Camera app shows it; a tap goes back to 1×
+                        GlassTextButton(title: zoom.label) { resetZoom() }
+                            .accessibilityLabel("Zoomed \(zoom.label)")
+                            .accessibilityHint("Back to the whole picture")
+                            .accessibilityIdentifier("review.zoom")
+                        Spacer()
+                    }
                     GlassRoundButton(symbol: .share, label: "Share") {
                         viewModel.pause()
                         presenter.share = true
@@ -356,10 +414,86 @@ struct ReviewScreen: View {
             .allowsHitTesting(!(raised || (toolsHidden && !isDrawing)))
             .animation(.easeOut(duration: 0.15), value: raised)
         }
-        .padding(.horizontal, Design.Space.margin)
-        .padding(.top, safeTop + 2)
+        .padding(.leading, Design.Space.margin + insets.leading)
+        .padding(.trailing, Design.Space.margin + insets.trailing)
+        .padding(.top, insets.top + 2)
         .padding(.bottom, 14)
         .frame(height: max(0, restTop), alignment: .top)
+    }
+
+    // MARK: - Zoom and swipe
+
+    /// Where the plane lines' names may go, in the video's space: below the top buttons and clear
+    /// of the side insets
+    private static func labelArea(insets: EdgeInsets, frame: CGRect, container: CGSize) -> CGRect {
+        CGRect(
+            x: insets.leading - frame.minX, y: insets.top + 56 - frame.minY,
+            width: container.width - insets.leading - insets.trailing,
+            height: container.height
+        )
+    }
+
+    /// Two fingers zoom about the point between them, from 1× to 4×
+    private func magnify(in size: CGSize) -> some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.01)
+            .onChanged { value in
+                let start = pinchStart ?? zoom
+                pinchStart = start
+                zoom = ReviewZoom.pinched(from: start, by: value.magnification, anchor: value.startLocation, in: size)
+            }
+            .onEnded { _ in
+                pinchStart = nil
+                // A pinch that ends just above 1× settles at 1×
+                if !zoom.isZoomed { withAnimation(.snappy(duration: 0.2)) { zoom = ReviewZoom() } }
+            }
+    }
+
+    /// One finger: zoomed, it pans; at 1× a sideways swipe opens the swing beside this one. A drag
+    /// that began zoomed is always a pan, so the two never fight.
+    private func drag(in size: CGSize, originX: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let start = dragStart ?? zoom
+                dragStart = start
+                if pinchStart != nil { dragSawPinch = true }
+                guard !dragSawPinch else { return }
+                if start.isZoomed {
+                    zoom = ReviewZoom.panned(from: start, by: value.translation, in: size)
+                } else if onOpenNeighbour != nil, abs(value.translation.width) > abs(value.translation.height) {
+                    // The video follows the finger a little, so the swipe is felt before it acts
+                    swipeNudge = value.translation.width * 0.25
+                }
+            }
+            .onEnded { value in
+                let start = dragStart
+                let pinched = dragSawPinch
+                dragStart = nil
+                dragSawPinch = false
+                withAnimation(.snappy(duration: 0.2)) { swipeNudge = 0 }
+                guard let start, !start.isZoomed, !pinched,
+                      let swipe = ReviewSwipe.of(translation: value.translation, startX: value.startLocation.x + originX)
+                else { return }
+                open(swipe)
+            }
+    }
+
+    private func resetZoom() {
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { zoom = ReviewZoom() }
+    }
+
+    private func canSwipe(_ swipe: ReviewSwipe) -> Bool {
+        onOpenNeighbour != nil && swipe.target(from: swing.id, in: order) != nil
+    }
+
+    /// The swing beside this one; at either end of the list, a bump and nothing else
+    private func open(_ swipe: ReviewSwipe) {
+        guard let onOpenNeighbour, let target = swipe.target(from: swing.id, in: order) else {
+            UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+            return
+        }
+        UISelectionFeedbackGenerator().selectionChanged()
+        viewModel.pause()
+        onOpenNeighbour(target, swipe)
     }
 
     private func drawButton(_ symbol: Design.Symbol, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -505,7 +639,7 @@ struct ReviewScreen: View {
         SwingObservations.measure(
             swing: viewModel.clubSwing,
             path: viewModel.fullSmoothedTrail.compactMap { point in
-                point.time.map { SwingObservations.PathPoint(position: point.point, time: $0, afterGap: point.afterGap) }
+                point.time.map { SwingObservations.PathPoint(position: point.point, time: $0, afterGap: point.afterGap, seen: point.seenForChecks) }
             },
             shoulder: viewModel.addressTrailShoulder,
             addressGrip: viewModel.addressGrip,
@@ -577,12 +711,28 @@ private struct ReviewVideo: View {
     let size: CGSize
     /// The canvas owns every touch while drawing, and new lines snap to the joints and the ball
     let isDrawing: Bool
+    /// Pinch to zoom: the video and every line over it are drawn into `zoom.rect(in: size)`
+    var zoom = ReviewZoom()
+    /// A double tap while zoomed goes back to 1×
+    var onResetZoom: () -> Void = {}
+    /// Where the plane lines' names may go, in the video's own space: below the top buttons
+    var labelArea: CGRect = .infinite
+    /// "Swing 12 · Irons · Today 18:39": which swing this is, for VoiceOver (and for the swipe's
+    /// test, which must tell two swings apart)
+    var swingName = ""
 
     var body: some View {
-        let rect = CGRect(origin: .zero, size: size)
-        ZStack {
-            // The player's own view ignores touches; the tap is on the stack
-            VideoPlayerView(player: viewModel.player)
+        let rect = zoom.rect(in: size)
+        ZStack(alignment: .topLeading) {
+            // The player's own view ignores touches; the tap is on the stack. Zoomed, it is drawn
+            // larger than the view and the stack's clip keeps it inside.
+            Color.clear
+                .frame(width: size.width, height: size.height)
+                .overlay(alignment: .topLeading) {
+                    VideoPlayerView(player: viewModel.player)
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                }
 
             if viewModel.showSkeleton {
                 SkeletonOverlayView(
@@ -619,7 +769,10 @@ private struct ReviewVideo: View {
                     shoulder: viewModel.addressTrailShoulder,
                     videoSize: viewModel.overlayVideoSize,
                     videoRect: rect,
-                    isVisible: viewModel.showSwingPlane
+                    isVisible: viewModel.showSwingPlane,
+                    // Named while paused; out of the way while the swing plays
+                    labelOpacity: viewModel.isPlaying ? 0 : 1,
+                    labelArea: labelArea
                 )
             }
             DrawingCanvasView(
@@ -627,16 +780,25 @@ private struct ReviewVideo: View {
                 joints: isDrawing ? snapJoints(in: rect) : []
             )
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
         .clipped()
         .contentShape(Rectangle())
-        .gesture(TapGesture().onEnded { viewModel.togglePlayPause() }, isEnabled: !isDrawing)
+        .gesture(taps, isEnabled: !isDrawing)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Swing video")
+        .accessibilityLabel(swingName.isEmpty ? "Swing video" : "Swing video, \(swingName)")
         .accessibilityValue(isDrawing ? "Drawing" : viewModel.isPlaying ? "Playing" : "Paused")
         .accessibilityAddTraits(.isButton)
         .accessibilityHint(isDrawing ? "" : "Plays or pauses")
         .accessibilityIdentifier("review.video")
+    }
+
+    /// A tap plays or pauses. Zoomed, a double tap goes back to 1× (so a single tap waits a moment
+    /// to be sure it is single); at 1× the single tap acts at once.
+    private var taps: AnyGesture<Void> {
+        let single = TapGesture().onEnded { viewModel.togglePlayPause() }
+        guard zoom.isZoomed else { return AnyGesture(single) }
+        let double = TapGesture(count: 2).onEnded { onResetZoom() }
+        return AnyGesture(double.exclusively(before: single).map { _ in () })
     }
 
     /// What a new line can snap to: the body's joints on this frame, and the ball
@@ -723,7 +885,7 @@ private struct ReviewSheet: View {
                                 detent = .medium
                             }
                         }
-                        ReviewFindingsContent(observations: observations, stills: stills, isOpen: !atRest, feelCall: swing.feelCall) {
+                        ReviewFindingsContent(observations: observations, stills: stills, isOpen: !atRest, feelCall: swing.feelCall, swing: swing) {
                             viewModel.pause()
                             presenter.tempoTrainer = true
                         }
@@ -834,7 +996,8 @@ private struct ReviewSheetPresentations: ViewModifier {
                     return result
                 }(),
                 showsClubPath: viewModel.showClubTrail,
-                showsBody: viewModel.showSkeleton
+                showsBody: viewModel.showSkeleton,
+                showsPlane: viewModel.showSwingPlane
             )
         }
         .sheet(isPresented: $presenter.comparePicker, onDismiss: {
@@ -891,5 +1054,48 @@ private struct ReviewStrikeCover: View {
             }
         }
         .environment(\.colorScheme, .dark)
+    }
+}
+
+
+// MARK: - SwipeHint
+
+/// A faint chevron at each side of the video where a swipe opens another swing: left for a newer
+/// one, right for an older one, none at either end of the list (the owner, 29 Nov 2026). Shown
+/// when a swing opens and gone after a few seconds; hidden from VoiceOver, whose "Newer swing"
+/// and "Older swing" actions do the same.
+struct SwipeHint: View {
+    let newer: Bool
+    let older: Bool
+    let isShown: Bool
+
+    static let shownFor: Double = 3
+    /// Hidden from VoiceOver, except for the UI tests, which find views through the same tree
+    private static let hiddenFromVoiceOver = !ProcessInfo.processInfo.arguments.contains("--uitesting")
+
+    var body: some View {
+        ZStack {
+            if isShown {
+                HStack {
+                    if newer { chevron(.back, id: "review.swipeHint.newer", label: "Swipe right for a newer swing") }
+                    Spacer(minLength: 0)
+                    if older { chevron(.forward, id: "review.swipeHint.older", label: "Swipe left for an older swing") }
+                }
+                .padding(.horizontal, 10)
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+
+    private func chevron(_ symbol: Design.Symbol, id: String, label: String) -> some View {
+        Image(symbol: symbol)
+            .font(Design.TextStyle.sectionTitle)
+            .foregroundStyle(Design.Palette.text.opacity(0.35))
+            .shadow(color: Design.Palette.markEdge, radius: 3)
+            .accessibilityIdentifier(id)
+            .accessibilityLabel(label)
+            .accessibilityHidden(Self.hiddenFromVoiceOver)
     }
 }

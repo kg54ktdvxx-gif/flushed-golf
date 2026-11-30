@@ -256,6 +256,12 @@ struct SwingObservationsTests {
         // A tempo written 2½:1 is in the usual range and is not coached
         #expect(SwingCoaching.written(for: SwingObservations(tempo: .init(ratio: 0.70 / 0.29, backswing: 0.70, downswing: 0.29))).focus == .keep)
                 #expect(SwingCoaching.missingNote(SwingObservations(pathMissing: .faceOn, planeMissing: .faceOn)) == "The club's track and the plane lines need a video from behind.")
+        // A swing filmed from behind whose way down was not seen enough is not asked to be filmed from behind
+        let usual = SwingObservations.Tempo(ratio: 3, backswing: 0.9, downswing: 0.3)
+        let fromBehind = SwingCoaching.written(for: SwingObservations(tempo: usual, pathMissing: .tooFewPoints, planeMissing: .tooFewPoints))
+        #expect(fromBehind.cause == "Your tempo is in the usual range. The club head wasn't seen in enough frames to check its track.")
+        let faceOn = SwingCoaching.written(for: SwingObservations(tempo: usual, pathMissing: .faceOn, planeMissing: .faceOn))
+        #expect(faceOn.cause.contains("Film from behind"))
     }
 
     // MARK: The start of the swing not seen
@@ -273,9 +279,12 @@ struct SwingObservationsTests {
         #expect(SwingCoaching.tempoNote(observed) == "The club head wasn't seen as the swing started, so its tempo wasn't measured.")
         let note = SwingCoaching.written(for: observed)
         #expect(note.focus == .keep)
-        #expect(note.cause == "Nothing measured here stands out: the club came down on its own track. The club head wasn't seen as the swing started, so its tempo wasn't measured.")
+        #expect(note.cause == "Nothing measured here stands out: the club coming down on its own track, between the plane lines. The club head wasn't seen as the swing started, so its tempo wasn't measured.")
         #expect(note.cue == "Keep this one.")
         #expect(SwingCoaching.facts(observed).count == 2, "no sentence for a tempo that wasn't measured")
+        // Only what was checked is named (25 Nov 2026: the plane alone was called the track)
+        #expect(SwingCoaching.checkedClause(SwingObservations(plane: observed.plane)) == "the club coming down between the plane lines")
+        #expect(SwingCoaching.checkedClause(SwingObservations(path: observed.path)) == "the club coming down on its own track")
 
         // Face on, nothing else is measured: there is nothing to keep, and nothing to work on
         let faceOn = try #require(SwingObservations.measure(swing: unseen, path: [], shoulder: nil, view: .faceOn, aspect: 1))
@@ -403,16 +412,56 @@ struct SwingObservationsTests {
             shoulder: shoulder, view: .downTheLine, aspect: 1
         ))
         #expect(down.plane == nil && down.planeMissing == .tooFewPoints)
-        #expect(SwingCoaching.missingNote(down) == "The club wasn't followed all the way down from shoulder to hand height, so the plane lines weren't checked.")
+        #expect(SwingCoaching.missingNote(down) == "The club head wasn't seen on enough of the way down from shoulder to hand height to check the plane lines.")
         let back = try #require(SwingObservations.measure(
             swing: swing(), path: path(bulge: 0.08, unseenFrom: 0.38, to: 0.62, onTheWayDown: false),
             shoulder: shoulder, view: .downTheLine, aspect: 1
         ))
         #expect(back.path == nil && back.pathMissing == .tooFewPoints)
-        #expect(SwingCoaching.missingNote(back) == "The club wasn't followed for enough of the swing to check its track.")
+        #expect(SwingCoaching.missingNote(back) == "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. Film at 240 frames a second, with the phone in the shade, to see more of it.")
         // The same without a gap: a line across those heights was measured as if seen
         let joined = path(bulge: 0.08, unseenFrom: 0.38, to: 0.62, onTheWayDown: false).map { SwingObservations.PathPoint(position: $0.position, time: $0.time) }
         #expect(try #require(SwingObservations.measure(swing: swing(), path: joined, shoulder: shoulder, view: .downTheLine, aspect: 1)).path != nil)
+    }
+
+    /// The owner, 25 Nov 2026: the card said the same of most swings; its checks read one to five
+    /// points, mostly filled in. A check is made only where enough of the head was seen.
+    @Test("A check from behind needs enough of the head seen where it looks")
+    func enoughSeen() throws {
+        let all = path(bulge: 0.08)
+        func marked(_ seen: (SwingObservations.PathPoint) -> Bool) -> [SwingObservations.PathPoint] {
+            all.map { .init(position: $0.position, time: $0.time, afterGap: $0.afterGap, seen: seen($0)) }
+        }
+        let seen = try #require(SwingObservations.measure(swing: swing(), path: marked { _ in true }, shoulder: shoulder, view: .downTheLine, aspect: 1))
+        #expect(seen.path?.track == .above)
+        #expect(seen.plane != nil)
+        #expect(seen.downswingSeen == 1)
+
+        // Every other downswing position filled in: half, more than a third
+        var index = 0
+        let half = try #require(SwingObservations.measure(swing: swing(), path: marked { point in
+            index += 1
+            return point.time <= 1.0 || index.isMultiple(of: 2)
+        }, shoulder: shoulder, view: .downTheLine, aspect: 1))
+        #expect(half.path == nil && half.pathMissing == .tooFewPoints)
+        #expect(half.plane == nil && half.planeMissing == .tooFewPoints)
+        #expect(abs((half.downswingSeen ?? 0) - 0.5) < 0.05)
+
+        // A quarter filled in is still enough
+        index = 0
+        let quarter = try #require(SwingObservations.measure(swing: swing(), path: marked { point in
+            index += 1
+            return point.time <= 1.0 || !index.isMultiple(of: 4)
+        }, shoulder: shoulder, view: .downTheLine, aspect: 1))
+        #expect(quarter.path?.track == .above)
+
+        // Points the drawing put in (nil) are not counted; with none known, as before
+        let unknown = try #require(SwingObservations.measure(swing: swing(), path: all, shoulder: shoulder, view: .downTheLine, aspect: 1))
+        #expect(unknown.path?.track == .above)
+        #expect(unknown.downswingSeen == nil)
+        #expect(SwingObservations.SeenCount(seen: 3, filled: 0).isEnough == false, "fewer than four seen")
+        #expect(SwingObservations.SeenCount(seen: 4, filled: 2).isEnough)
+        #expect(SwingObservations.SeenCount(seen: 4, filled: 3).isEnough == false)
     }
 
     @Test("Unseen on the way down: only a gap through shoulder-to-hand height counts")
@@ -442,13 +491,13 @@ struct SwingObservationsTests {
         let track = SwingObservations.DownswingPath(track: .same, offset: 0)
         // No shoulder and no track: until 23 Nov 2026 nothing was said
         #expect(SwingCoaching.missingNote(SwingObservations(pathMissing: .tooFewPoints, planeMissing: .noShoulder))
-            == "The club wasn't followed for enough of the swing to check its track.")
+            == "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. Film at 240 frames a second, with the phone in the shade, to see more of it.")
         #expect(SwingCoaching.missingNote(SwingObservations(path: track, planeMissing: .noShoulder))
             == "Your shoulder wasn't found at address, so the plane lines couldn't be checked.")
         #expect(SwingCoaching.missingNote(SwingObservations(pathMissing: .tooFewPoints, planeMissing: .tooFewPoints))
-            == "The club wasn't followed for enough of the swing to check its track.")
+            == "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. Film at 240 frames a second, with the phone in the shade, to see more of it.")
         #expect(SwingCoaching.missingNote(SwingObservations(path: track, planeMissing: .tooFewPoints))
-            == "The club wasn't followed all the way down from shoulder to hand height, so the plane lines weren't checked.")
+            == "The club head wasn't seen on enough of the way down from shoulder to hand height to check the plane lines.")
         #expect(SwingCoaching.missingNote(SwingObservations(path: track, plane: .init(zone: .betweenLines, share: 0.9))) == nil)
     }
 

@@ -338,7 +338,9 @@ private struct TVLivePane: View {
                     shoulder: line?.shoulder,
                     videoSize: size,
                     videoRect: rect,
-                    isVisible: true
+                    isVisible: true,
+                    labelOpacity: 1,
+                    labelScale: 2
                 )
             }
         }
@@ -408,7 +410,9 @@ private struct TVSwingReplay: View {
                         shoulder: viewModel.addressTrailShoulder,
                         videoSize: viewModel.overlayVideoSize,
                         videoRect: rect,
-                        isVisible: true
+                        isVisible: true,
+                        labelOpacity: 1,
+                        labelScale: 2
                     )
                 }
             }

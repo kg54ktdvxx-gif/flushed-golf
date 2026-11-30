@@ -38,6 +38,16 @@ enum AnalysisResume {
         guard !pending.isEmpty else { return }
         AppLog.processing.info("Analysis resume: \(pending.count, privacy: .public) swings were not finished")
         // Every one shows "Analysing" on its tile straight away
+        await run(pending, modelContext: modelContext, processor: processor)
+    }
+
+    /// Analyses `pending` one at a time, marking each analysing, then done or failed; `onEach`
+    /// after each one
+    static func run(
+        _ pending: [RecordedSwing], modelContext: ModelContext, processor: any VideoProcessingServiceProtocol,
+        onEach: () -> Void = {}
+    ) async {
+        guard !pending.isEmpty else { return }
         for swing in pending {
             swing.isProcessing = true
             swing.processingProgress = 0
@@ -56,6 +66,7 @@ enum AnalysisResume {
             swing.isProcessing = false
             swing.processingProgress = 1
             try? modelContext.save()
+            onEach()
         }
     }
 }

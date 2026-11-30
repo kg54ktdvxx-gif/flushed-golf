@@ -286,3 +286,11 @@ enum SwingFileProtection {
         }
     }
 }
+
+extension SwingSession {
+    /// Every swing the sessions show, in the order they are shown: sessions top to bottom, each
+    /// session's swings as its card lists them
+    static func reviewOrder(of sessions: [SwingSession]) -> [UUID] {
+        sessions.flatMap { $0.tiles.map(\.swing.id) }
+    }
+}

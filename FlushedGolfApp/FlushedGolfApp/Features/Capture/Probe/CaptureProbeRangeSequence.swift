@@ -6,6 +6,8 @@
 // (down the line, then face on) and the club changes once per three clips. Each step pins the
 // capture format and shutter; the view model applies them, so the golfer never touches a picker.
 
+// A developer tool, opened only from Settings › Developer in debug builds: left out of release builds.
+#if DEBUG
 import AVFoundation
 import Foundation
 
@@ -138,3 +140,4 @@ final class CaptureProbeVoice {
         synthesizer.speak(utterance)
     }
 }
+#endif

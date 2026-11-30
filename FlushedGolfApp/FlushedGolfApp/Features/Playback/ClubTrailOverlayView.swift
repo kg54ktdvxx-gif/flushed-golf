@@ -51,7 +51,7 @@ struct ClubTrailOverlayView: View {
     /// out and the follow-through does not cover them. Nil: the whole path at full strength.
     var fadeAfter: TimeInterval?
     /// How strong the path is after `fadeAfter` (0.35 at first; halved on the owner's word the same day)
-    var fadedOpacity: Double = 0.18
+    var fadedOpacity: Double = ClubPathStyle.fadedOpacity
     /// W1.4: when true, fade trail segments by their source tier and detection
     /// confidence — YOLO measurements are crisp, Kalman extrapolations are
     /// faded. Defaults `false` so production rendering is unchanged.
@@ -124,37 +124,14 @@ struct ClubTrailOverlayView: View {
 
     // MARK: - A curve through the points
 
-    /// The two control points of the curve from `from` to `to` that passes smoothly through the
-    /// points either side (a Catmull-Rom curve). Each handle is no longer than a third of the
-    /// stretch it belongs to, so points unevenly spaced cannot make the curve loop or overshoot.
+    /// The curve and the stretches between gaps are `ClubPathStyle`'s, shared with the shared
+    /// video and the Swings tiles (29 Nov 2026)
     static func curveControls(before: CGPoint, from: CGPoint, to: CGPoint, after: CGPoint) -> (first: CGPoint, second: CGPoint) {
-        let length = hypot(to.x - from.x, to.y - from.y)
-        func handle(_ dx: CGFloat, _ dy: CGFloat) -> CGPoint {
-            let size = hypot(dx, dy)
-            let limit = length / 3
-            guard size > limit, size > 0 else { return CGPoint(x: dx, y: dy) }
-            return CGPoint(x: dx * limit / size, y: dy * limit / size)
-        }
-        let out = handle((to.x - before.x) / 6, (to.y - before.y) / 6)
-        let back = handle((after.x - from.x) / 6, (after.y - from.y) / 6)
-        return (CGPoint(x: from.x + out.x, y: from.y + out.y), CGPoint(x: to.x - back.x, y: to.y - back.y))
+        ClubPathStyle.curveControls(before: before, from: from, to: to, after: after)
     }
 
-    /// For each point, the first and the last point of the unbroken stretch of path it is in.
-    /// A point that comes after a gap begins a new stretch; the first point's own flag is not
-    /// looked at (what came before it is not drawn).
     static func stretches(afterGap: [Bool]) -> (first: [Int], last: [Int]) {
-        var first = [Int](repeating: 0, count: afterGap.count)
-        var last = [Int](repeating: max(0, afterGap.count - 1), count: afterGap.count)
-        var start = 0
-        for index in afterGap.indices {
-            if index > 0, afterGap[index] {
-                for inside in start ..< index { last[inside] = index - 1 }
-                start = index
-            }
-            first[index] = start
-        }
-        return (first, last)
+        ClubPathStyle.stretches(afterGap: afterGap)
     }
 
     // MARK: - Production renderer (color-grouped)
@@ -164,76 +141,30 @@ struct ClubTrailOverlayView: View {
         transformer: CoordinateTransformer,
         context: GraphicsContext
     ) {
-        var currentPath = Path()
-        var lastColor: Color = visiblePoints[0].color
-        var lastFaded = isFaded(visiblePoints[0])
-        var started = false
-
-        func strokeCurrent(color: Color, faded: Bool) {
-            guard started else { return }
-            let strength = faded ? fadedOpacity : 1.0
-            context.stroke(
-                currentPath,
-                with: .color(color.opacity(0.3 * strength)),
-                style: StrokeStyle(lineWidth: trailWidth + glowExtra, lineCap: .round, lineJoin: .round)
-            )
-            context.stroke(
-                currentPath,
-                with: .color(color.opacity(strength)),
-                style: StrokeStyle(lineWidth: trailWidth, lineCap: .round, lineJoin: .round)
-            )
-            currentPath = Path()
-            started = false
-        }
-
         // The path is a curve through its points, not straight lines between them. At 240 frames
         // a second the points are a few pixels apart and it makes no difference; at 30 the lines
         // were a fifth of the picture long and met at corners no club makes (owner, 17 Nov 2026).
         let positions = visiblePoints.map {
             transformer.transform(Point<NormalizedSpace>(x: $0.point.x, y: $0.point.y), to: ViewSpace.self).cgPoint
         }
-        // The curve bends towards the points either side, but only those it is joined to
-        let stretch = Self.stretches(afterGap: visiblePoints.map(\.afterGap))
-        func addSegment(to index: Int) {
-            let controls = Self.curveControls(
-                before: positions[max(stretch.first[index], index - 2)], from: positions[index - 1],
-                to: positions[index], after: positions[min(stretch.last[index], index + 1)]
+        let strokes = ClubPathStyle.strokes(
+            positions: positions, colours: visiblePoints.map(\.color),
+            faded: visiblePoints.map(isFaded), afterGap: visiblePoints.map(\.afterGap)
+        )
+        for stroke in strokes {
+            let path = Path(stroke.path)
+            let strength = stroke.faded ? fadedOpacity : 1.0
+            context.stroke(
+                path,
+                with: .color(stroke.colour.opacity(ClubPathStyle.glowOpacity * strength)),
+                style: StrokeStyle(lineWidth: trailWidth + glowExtra, lineCap: .round, lineJoin: .round)
             )
-            currentPath.addCurve(to: positions[index], control1: controls.first, control2: controls.second)
+            context.stroke(
+                path,
+                with: .color(stroke.colour.opacity(strength)),
+                style: StrokeStyle(lineWidth: trailWidth, lineCap: .round, lineJoin: .round)
+            )
         }
-
-        var previousPos: CGPoint?
-        for (index, p) in visiblePoints.enumerated() {
-            let viewPos = positions[index]
-
-            let faded = isFaded(p)
-            if index > 0, p.afterGap {
-                // The club head was not seen since the point before (its mark was on the
-                // picture's border, or it was not found): the line stops there and starts again here
-                strokeCurrent(color: lastColor, faded: lastFaded)
-                lastColor = p.color
-                lastFaded = faded
-                currentPath.move(to: viewPos)
-                started = true
-            } else if p.color != lastColor || faded != lastFaded {
-                strokeCurrent(color: lastColor, faded: lastFaded)
-                lastColor = p.color
-                lastFaded = faded
-                // The new colour starts from the last point of the old one. Starting at this point
-                // left the segment between them undrawn: a dash at every colour change, a fifth of
-                // the picture's height long where the club is fastest (seen 15 Nov 2026).
-                currentPath.move(to: previousPos ?? viewPos)
-                if previousPos != nil { addSegment(to: index) }
-                started = true
-            } else if !started {
-                currentPath.move(to: viewPos)
-                started = true
-            } else {
-                addSegment(to: index)
-            }
-            previousPos = viewPos
-        }
-        strokeCurrent(color: lastColor, faded: lastFaded)
     }
 
     // MARK: - Debug renderer (confidence-aware, alpha + width by source)

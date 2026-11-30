@@ -99,24 +99,11 @@ enum TrailColorScheme {
     }
 
     /// Eleven steps from slow (blue) through yellow to fast (orange): the club path colour for a
-    /// relative speed. Stepped so the renderer can join neighbouring segments of one colour into a path.
-    private static let speedSteps: [Color] = (0 ... 10).map { step in
-        let t = Double(step) / 10
-        let slow = (r: 100.0, g: 181.0, b: 246.0)
-        let mid = (r: 255.0, g: 224.0, b: 130.0)
-        let fast = (r: 255.0, g: 138.0, b: 61.0)
-        let (a, b, u) = t <= 0.55 ? (slow, mid, t / 0.55) : (mid, fast, (t - 0.55) / 0.45)
-        return Color(
-            .sRGB,
-            red: (a.r + (b.r - a.r) * u) / 255,
-            green: (a.g + (b.g - a.g) * u) / 255,
-            blue: (a.b + (b.b - a.b) * u) / 255
-        )
-    }
+    /// relative speed (`ClubPathStyle.speedSteps`, shared with the shared video and the tiles)
+    private static let speedSteps: [Color] = ClubPathStyle.speedSteps.map { Color(.sRGB, red: $0.red, green: $0.green, blue: $0.blue) }
 
     static func relativeSpeedColor(_ fraction: Double) -> Color {
-        let clamped = fraction.isFinite ? min(max(fraction, 0), 1) : 0
-        return speedSteps[Int((clamped * 10).rounded())]
+        speedSteps[ClubPathStyle.speedStep(fraction)]
     }
 
     // MARK: - Phase Colors (Neon)

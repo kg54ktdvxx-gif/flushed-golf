@@ -43,9 +43,6 @@ final class VideoOverlayCompositor: Sendable {
     /// the angle of the video track's preferred transform (π/2 for a clip filmed in portrait)
     private let sourceRotation: CGFloat
 
-    /// Pre-computed club trail spline segments with phase colors (full trail, for legacy use)
-    private let clubTrailSegments: [ColoredPathSegment]
-
     /// Trail points with frame indices for progressive reveal during export
     private let clubTrailPoints: [TrailPointExport]
 
@@ -58,21 +55,34 @@ final class VideoOverlayCompositor: Sendable {
     /// Video frame within output coordinate space
     private let videoFrame: CGRect
 
-    // MARK: - Types
+    /// The plane lines from behind, in output pixels: the shaft line's two ends and the shoulder
+    /// line's far end (as the review's `AddressShaftLineView` draws them); nil: none
+    private let planeLines: PlaneLines?
 
-    /// A segment of the club trail with a specific phase color.
-    /// Uses @unchecked Sendable because CGPath is immutable and thread-safe,
-    /// but doesn't formally conform to Sendable.
-    struct ColoredPathSegment: @unchecked Sendable {
-        let path: CGPath
-        let color: CGColor
+    /// The app's mark for the watermark (`BrandMark`, the app icon)
+    private let brandMark: BrandMark?
+
+    struct PlaneLines: Sendable {
+        let start: CGPoint
+        let shaftEnd: CGPoint
+        let shoulderEnd: CGPoint?
     }
 
-    /// A trail point with pixel coordinates, frame index, and phase color for progressive reveal.
+    struct BrandMark: @unchecked Sendable {
+        let image: UIImage
+    }
+
+    // MARK: - Types
+
+    /// A trail point with pixel coordinates, frame index, and colour for progressive reveal.
     struct TrailPointExport: @unchecked Sendable {
         let frameIndex: Int
         let point: CGPoint      // Pixel coordinates in output space
         let color: CGColor
+        /// The speed colour's step (`ClubPathStyle.speedStep`): strokes are joined by it
+        var step = 0
+        /// After impact: drawn faint, as in the review
+        var faded = false
         /// When this point's frame is on screen, seconds; nil when the analysis has no time for it
         var time: TimeInterval?
         /// The club head was not seen between the point before this one and this one
@@ -146,12 +156,6 @@ final class VideoOverlayCompositor: Sendable {
         // Pre-compute club trail
         if config.includeClubTrail {
             let impact = Self.findImpactFrame(in: analysisResult)
-            self.clubTrailSegments = Self.buildClubTrailSegments(
-                analysisResult: analysisResult,
-                videoFrame: videoFrame,
-                videoSize: videoSize,
-                impactFrame: impact
-            )
             self.clubTrailPoints = Self.buildClubTrailPoints(
                 analysisResult: analysisResult,
                 videoFrame: videoFrame,
@@ -159,9 +163,12 @@ final class VideoOverlayCompositor: Sendable {
                 frameRate: frameRate
             )
         } else {
-            self.clubTrailSegments = []
             self.clubTrailPoints = []
         }
+        self.planeLines = config.includePlaneLines
+            ? Self.planeLines(in: analysisResult, videoFrame: videoFrame, isLeftHanded: config.isLeftHanded)
+            : nil
+        self.brandMark = config.includeWatermark ? UIImage(named: "BrandMark").map(BrandMark.init) : nil
 
         // Pre-compute ball flight path from 2D overlay trajectory points
         // Use local variable to avoid capturing `self` before init completes
@@ -259,6 +266,10 @@ final class VideoOverlayCompositor: Sendable {
             drawClubTrail(in: context, currentFrameIndex: frameIndex, currentTime: CMTimeGetSeconds(timestamp))
         }
 
+        if let planeLines {
+            drawPlaneLines(planeLines, in: context)
+        }
+
         if config.includeBallFlight {
             drawBallFlight(in: context, currentFrameIndex: frameIndex)
         }
@@ -336,138 +347,89 @@ final class VideoOverlayCompositor: Sendable {
     // and the overlays are drawn after the context has been flipped to top-left, so y maps straight
     // across. It used to be mirrored (1 - y), which drew the skeleton and the path upside down.
 
-    /// Draw skeleton overlay for a single frame using the same visual style as playback
+    /// The body as the review draws it (`SkeletonOverlayView`): white limbs and joints, a red
+    /// spine from the hips' middle through the shoulders' middle to the nose, and a red ring for
+    /// the head; the sizes are the review's as shares of the picture's width (29 Nov 2026: the
+    /// shared video had its own grey and blue style)
     private func drawSkeleton(in context: CGContext, frameData: FrameData) {
         guard let pose = frameData.pose else { return }
-
         let minConfidence: Float = 0.3
-        let jointRadius: CGFloat = max(4, outputSize.width / 300)
-        let boneWidth: CGFloat = max(2, outputSize.width / 400)
+        let unit = videoFrame.width / 402
+        let spineRed = CGColor(red: 0.92, green: 0.30, blue: 0.24, alpha: 1)
 
-        // Convert normalized keypoints to pixel coordinates within videoFrame
         let points: [(CGPoint, Float)] = pose.keypoints.map { kp in
-            let x = videoFrame.origin.x + CGFloat(kp.x) * videoFrame.width
-            let y = videoFrame.origin.y + CGFloat(kp.y) * videoFrame.height
-            return (CGPoint(x: x, y: y), kp.confidence)
+            (CGPoint(x: videoFrame.origin.x + CGFloat(kp.x) * videoFrame.width,
+                     y: videoFrame.origin.y + CGFloat(kp.y) * videoFrame.height), kp.confidence)
+        }
+        func point(_ index: Int) -> (CGPoint, Float)? {
+            guard index < points.count, points[index].1 >= minConfidence else { return nil }
+            return points[index]
+        }
+        func middle(_ a: Int, _ b: Int) -> (CGPoint, Float)? {
+            guard let p = point(a), let q = point(b) else { return nil }
+            return (CGPoint(x: (p.0.x + q.0.x) / 2, y: (p.0.y + q.0.y) / 2), (p.1 + q.1) / 2)
         }
 
-        // Draw bones first (so joints are on top)
-        for (fromIdx, toIdx, style) in Self.cocoConnections {
-            guard fromIdx < points.count, toIdx < points.count else { continue }
-            let (fromPoint, fromConf) = points[fromIdx]
-            let (toPoint, toConf) = points[toIdx]
-            guard fromConf >= minConfidence, toConf >= minConfidence else { continue }
-
-            context.setStrokeColor(style.color)
-            context.setLineWidth(boneWidth * (style.width / 5.0)) // Scale relative to default
-            context.setLineCap(.round)
-            context.move(to: fromPoint)
-            context.addLine(to: toPoint)
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        // Limbs, white, as strong as the two joints are sure
+        for (fromIdx, toIdx, _) in Self.cocoConnections {
+            guard let from = point(fromIdx), let to = point(toIdx) else { continue }
+            context.setStrokeColor(CGColor(gray: 1, alpha: 0.85 * CGFloat((from.1 + to.1) / 2)))
+            context.setLineWidth(max(1, 2 * unit))
+            context.move(to: from.0)
+            context.addLine(to: to.0)
             context.strokePath()
         }
-
-        // Draw joints
-        for (point, confidence) in points {
-            guard confidence >= minConfidence else { continue }
-
-            let alpha = CGFloat(min(1.0, confidence / 0.5)) // Fade low-confidence joints
-            let fillRect = CGRect(
-                x: point.x - jointRadius,
-                y: point.y - jointRadius,
-                width: jointRadius * 2,
-                height: jointRadius * 2
-            )
-
-            // White fill
-            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: alpha))
-            context.fillEllipse(in: fillRect)
-
-            // Colored border
-            context.setStrokeColor(CGColor(red: 0.3, green: 0.7, blue: 1, alpha: alpha))
-            context.setLineWidth(max(1, jointRadius / 4))
-            context.strokeEllipse(in: fillRect)
+        // The spine
+        let spine = [middle(11, 12), middle(5, 6), point(0)].compactMap { $0?.0 }
+        if spine.count >= 2 {
+            context.setStrokeColor(spineRed)
+            context.setLineWidth(max(1.5, 3 * unit))
+            context.move(to: spine[0])
+            for next in spine.dropFirst() { context.addLine(to: next) }
+            context.strokePath()
         }
+        // Joints: not the face's, and the hips' and shoulders' middles too
+        let radius = max(2, 3 * unit)
+        let joints = points.indices.filter { $0 > 4 }.compactMap(point) + [middle(11, 12), middle(5, 6)].compactMap { $0 }
+        for (centre, confidence) in joints {
+            context.setFillColor(CGColor(gray: 1, alpha: CGFloat(confidence)))
+            context.fillEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+        }
+        // The head
+        if let nose = point(0) {
+            let head = max(5, 8 * unit)
+            let ring = CGRect(x: nose.0.x - head, y: nose.0.y - head, width: head * 2, height: head * 2)
+            context.setFillColor(CGColor(gray: 0, alpha: 0.35 * CGFloat(nose.1)))
+            context.fillEllipse(in: ring)
+            context.setStrokeColor(spineRed.copy(alpha: CGFloat(nose.1)) ?? spineRed)
+            context.setLineWidth(max(1.5, 2 * unit))
+            context.strokeEllipse(in: ring)
+        }
+        context.restoreGState()
     }
 
     // MARK: - Club Trail Drawing
 
-    /// Draw club trail with progressive reveal — only shows trail up to currentFrameIndex.
-    /// Matches the playback view's behavior where the trail grows as the swing progresses.
+    /// Draw club trail with progressive reveal — only shows trail up to the frame being drawn —
+    /// with the review's own line (`ClubPathStyle`): a curve coloured by speed with a soft edge,
+    /// faint after impact
     private func drawClubTrail(in context: CGContext, currentFrameIndex: Int, currentTime: TimeInterval) {
-        // Filter trail points to only those visible at this frame (progressive reveal)
         let visiblePoints = clubTrailPoints.filter {
             Self.isRevealed($0, currentFrameIndex: currentFrameIndex, currentTime: currentTime)
         }
         guard visiblePoints.count >= 2 else { return }
-
-        let trailWidth: CGFloat = max(2, outputSize.width / 400)
-        let glowWidth = trailWidth + 4
-
-        // Build color-segmented paths from visible points
-        var currentColor = visiblePoints[0].color
-        var currentPath = CGMutablePath()
-        currentPath.move(to: visiblePoints[0].point)
-
-        func strokeCurrentSegment() {
-            guard !currentPath.isEmpty else { return }
-            // Glow
-            context.saveGState()
-            context.setStrokeColor(currentColor.copy(alpha: 0.4) ?? currentColor)
-            context.setLineWidth(glowWidth)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.addPath(currentPath)
-            context.strokePath()
-            context.restoreGState()
-            // Core
-            context.setStrokeColor(currentColor)
-            context.setLineWidth(trailWidth)
-            context.setLineCap(.round)
-            context.setLineJoin(.round)
-            context.addPath(currentPath)
-            context.strokePath()
-        }
-
-        for i in 1..<visiblePoints.count {
-            let point = visiblePoints[i]
-
-            if point.afterGap {
-                // The club head was not seen since the point before (its mark was on the
-                // picture's border, or it was not found): the line stops there and starts again here
-                strokeCurrentSegment()
-                currentPath = CGMutablePath()
-                currentPath.move(to: point.point)
-                currentColor = point.color
-                continue
-            }
-
-            if !Self.colorsEqual(currentColor, point.color) {
-                // Color changed — stroke current segment and start new one
-                strokeCurrentSegment()
-                currentPath = CGMutablePath()
-                // Overlap by 1 point for seamless join
-                currentPath.move(to: visiblePoints[i - 1].point)
-                currentColor = point.color
-            }
-
-            currentPath.addLine(to: point.point)
-        }
-
-        // Stroke final segment
-        strokeCurrentSegment()
-
-        // Draw tip marker at trail end
-        if let lastPoint = visiblePoints.last {
-            let markerRadius: CGFloat = max(3, outputSize.width / 250)
-            let markerRect = CGRect(
-                x: lastPoint.point.x - markerRadius,
-                y: lastPoint.point.y - markerRadius,
-                width: markerRadius * 2,
-                height: markerRadius * 2
-            )
-            context.setFillColor(lastPoint.color)
-            context.fillEllipse(in: markerRect)
-        }
+        let strokes = ClubPathStyle.strokes(
+            positions: visiblePoints.map(\.point), colours: visiblePoints.map(\.step),
+            faded: visiblePoints.map(\.faded), afterGap: visiblePoints.map(\.afterGap)
+        )
+        ClubPathStyle.draw(
+            strokes, in: context,
+            lineWidth: ClubPathStyle.lineWidth(pictureWidth: videoFrame.width, minimum: 2),
+            glowWidth: ClubPathStyle.glowWidth(pictureWidth: videoFrame.width, minimum: 2)
+        ) { step, alpha in ClubPathStyle.speedCGColor(step: step, alpha: alpha) }
     }
 
     /// Whether a point of the path has been reached by the frame being drawn. An exported frame is
@@ -539,24 +501,100 @@ final class VideoOverlayCompositor: Sendable {
 
     // MARK: - Watermark Drawing
 
-    private func drawWatermark(in context: CGContext) {
-        let padding: CGFloat = 16
-        let fontSize: CGFloat = max(14, outputSize.width / 80)
+    /// The app's mark and its name, bottom right (the owner, 29 Nov 2026: the name alone was
+    /// "very small"). The icon about 7% of the video's width, the name about 3.5%, white with a
+    /// soft shadow so it reads on grass and on sky.
+    static func watermarkLayout(outputSize: CGSize, textSize: CGSize) -> (icon: CGRect, text: CGPoint) {
+        let side = max(40, outputSize.width * 0.07)
+        let margin = max(16, outputSize.width * 0.03)
+        let gap = side * 0.25
+        let icon = CGRect(x: outputSize.width - margin - textSize.width - gap - side, y: outputSize.height - margin - side, width: side, height: side)
+        let text = CGPoint(x: icon.maxX + gap, y: icon.midY - textSize.height / 2)
+        return (icon, text)
+    }
 
+    static func watermarkFontSize(outputWidth: CGFloat) -> CGFloat { max(18, outputWidth * 0.035) }
+
+    private func drawWatermark(in context: CGContext) {
+        let shadow = NSShadow()
+        shadow.shadowColor = UIColor.black.withAlphaComponent(0.55)
+        shadow.shadowBlurRadius = max(3, outputSize.width * 0.006)
+        shadow.shadowOffset = .zero
         let text = config.watermarkText as NSString
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: UIColor.white.withAlphaComponent(0.6)
+            .font: UIFont.systemFont(ofSize: Self.watermarkFontSize(outputWidth: outputSize.width), weight: .semibold),
+            .foregroundColor: UIColor.white.withAlphaComponent(0.92),
+            .shadow: shadow
         ]
+        let layout = Self.watermarkLayout(outputSize: outputSize, textSize: text.size(withAttributes: attributes))
 
-        let textSize = text.size(withAttributes: attributes)
-        let x = outputSize.width - textSize.width - padding
-        let y = outputSize.height - textSize.height - padding
-
-        // Draw using UIGraphicsPushContext (allows NSString drawing in CGContext)
+        // UIKit drawing handles the flipped context (top-left origin here)
         UIGraphicsPushContext(context)
-        text.draw(at: CGPoint(x: x, y: y), withAttributes: attributes)
+        if let brandMark {
+            let rounded = UIBezierPath(roundedRect: layout.icon, cornerRadius: layout.icon.width * 0.225)
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: shadow.shadowBlurRadius, color: UIColor.black.withAlphaComponent(0.45).cgColor)
+            UIColor.black.setFill()
+            rounded.fill()
+            context.restoreGState()
+            context.saveGState()
+            rounded.addClip()
+            brandMark.image.draw(in: layout.icon)
+            context.restoreGState()
+        }
+        text.draw(at: layout.text, withAttributes: attributes)
         UIGraphicsPopContext()
+    }
+
+    // MARK: - Plane Lines
+
+    /// The plane lines from behind, from the analysis the way the review finds them: the head at
+    /// address, the hands at address and the trail shoulder at the takeaway
+    static func planeLines(in result: SwingAnalysisResult, videoFrame: CGRect, isLeftHanded: Bool) -> PlaneLines? {
+        guard let swing = result.clubSwing, let hands = swing.addressHands else { return nil }
+        let address = swing.address
+        func pixel(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: videoFrame.origin.x + point.x * videoFrame.width, y: videoFrame.origin.y + point.y * videoFrame.height)
+        }
+        let start = pixel(address), grip = pixel(hands)
+        let unit = videoFrame.width / 402
+        guard hypot(grip.x - start.x, grip.y - start.y) > 8 * unit else { return nil }
+        let nearest = result.frames.values.min { abs($0.timestamp - swing.takeaway.time) < abs($1.timestamp - swing.takeaway.time) }
+        let shoulderIndex = isLeftHanded ? 5 : 6
+        var shoulderEnd: CGPoint?
+        if let keypoints = nearest?.pose?.keypoints, shoulderIndex < keypoints.count, keypoints[shoulderIndex].confidence >= 0.3 {
+            let top = pixel(CGPoint(x: CGFloat(keypoints[shoulderIndex].x), y: CGFloat(keypoints[shoulderIndex].y)))
+            if hypot(top.x - start.x, top.y - start.y) > 8 * unit {
+                shoulderEnd = AddressShaftLineView.farEnd(from: start, through: top, reach: 1.25)
+            }
+        }
+        return PlaneLines(start: start, shaftEnd: AddressShaftLineView.farEnd(from: start, through: grip, reach: 2.6), shoulderEnd: shoulderEnd)
+    }
+
+    private func drawPlaneLines(_ lines: PlaneLines, in context: CGContext) {
+        let unit = videoFrame.width / 402
+        context.saveGState()
+        context.clip(to: videoFrame)
+        context.setLineCap(.round)
+        func dashed(_ to: CGPoint, under: CGFloat, width: CGFloat, alpha: CGFloat, underAlpha: CGFloat, dash: [CGFloat]) {
+            context.setLineDash(phase: 0, lengths: dash.map { $0 * unit })
+            for (lineWidth, colour) in [(under, CGColor(gray: 0, alpha: underAlpha)), (width, CGColor(gray: 1, alpha: alpha))] {
+                context.setStrokeColor(colour)
+                context.setLineWidth(lineWidth)
+                context.move(to: lines.start)
+                context.addLine(to: to)
+                context.strokePath()
+            }
+        }
+        dashed(lines.shaftEnd, under: 3.5 * unit, width: 2 * unit, alpha: 0.95, underAlpha: 0.3, dash: [7, 6])
+        if let shoulderEnd = lines.shoulderEnd {
+            dashed(shoulderEnd, under: 3 * unit, width: 1.5 * unit, alpha: 0.57, underAlpha: 0.2, dash: [3, 6])
+        }
+        context.setLineDash(phase: 0, lengths: [])
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.95))
+        context.setLineWidth(1.5 * unit)
+        context.strokeEllipse(in: CGRect(x: lines.start.x - 4 * unit, y: lines.start.y - 4 * unit, width: 8 * unit, height: 8 * unit))
+        context.restoreGState()
     }
 
     // MARK: - Frame Index Lookup
@@ -638,252 +676,51 @@ final class VideoOverlayCompositor: Sendable {
 
     // MARK: - Club Trail Pre-computation
 
-    /// Build the full club trail as colored CGPath segments using Catmull-Rom splines.
-    /// This matches the visual quality of ClubTrailOverlayView's playback rendering.
-    private static func buildClubTrailSegments(
-        analysisResult: SwingAnalysisResult,
-        videoFrame: CGRect,
-        videoSize: CGSize,
-        impactFrame: Int?
-    ) -> [ColoredPathSegment] {
-        // Collect club head positions from all analyzed frames
-        let sortedFrames = analysisResult.frames.sorted { $0.key < $1.key }
-        var trailPoints: [(frameIndex: Int, point: CGPoint, phase: SwingPhase?)] = []
-
-        for (frameIndex, frameData) in sortedFrames {
-            guard let club = frameData.club,
-                  let clubHead = club.clubHead
-            else { continue }
-
-            // Club head center in normalized coordinates (0-1)
-            let center = clubHead.center
-
-            // Convert to pixel coordinates in the output space
-            let pixelX = videoFrame.origin.x + center.x * videoFrame.width
-            let pixelY = videoFrame.origin.y + center.y * videoFrame.height
-
-            trailPoints.append((
-                frameIndex: frameIndex,
-                point: CGPoint(x: pixelX, y: pixelY),
-                phase: frameData.phase?.phase
-            ))
-        }
-
-        guard trailPoints.count >= 2 else { return [] }
-
-        // Find phase transition indices
-        let topFrame = findTopFrame(in: trailPoints)
-        let effectiveImpact = impactFrame ?? findImpactFromVelocity(in: trailPoints, topIndex: topFrame)
-
-        // Split points into colored segments based on swing phase
-        var segments: [ColoredPathSegment] = []
-        var currentColor: CGColor = SwingPhase.toeUp.trailColor // Backswing cyan
-        var currentPoints: [CGPoint] = []
-
-        for tp in trailPoints {
-            let newColor: CGColor = if let phase = tp.phase {
-                phase.trailColor
-            } else if let impact = effectiveImpact {
-                // Fallback: green before top, red before impact, white after
-                if tp.frameIndex <= (topFrame ?? impact) {
-                    SwingPhase.toeUp.trailColor
-                } else if tp.frameIndex <= impact {
-                    SwingPhase.midDownswing.trailColor
-                } else {
-                    SwingPhase.followThrough.trailColor
-                }
-            } else {
-                SwingPhase.toeUp.trailColor
-            }
-
-            // Check if color changed — start a new segment
-            if !currentPoints.isEmpty, !colorsEqual(currentColor, newColor) {
-                // Finish current segment
-                if currentPoints.count >= 2 {
-                    let path = buildCatmullRomPath(through: currentPoints)
-                    segments.append(ColoredPathSegment(path: path, color: currentColor))
-                }
-                // Start new segment with overlap point for continuity
-                if let lastPoint = currentPoints.last {
-                    currentPoints = [lastPoint]
-                }
-                currentColor = newColor
-            }
-
-            currentPoints.append(tp.point)
-        }
-
-        // Finish last segment
-        if currentPoints.count >= 2 {
-            let path = buildCatmullRomPath(through: currentPoints)
-            segments.append(ColoredPathSegment(path: path, color: currentColor))
-        }
-
-        return segments
-    }
-
-    /// Build trail points with frame indices for progressive reveal during export.
-    /// Same data as buildClubTrailSegments but retains per-point frame index.
+    /// The path the swing's own screen draws (`ClubPath.build`, 29 Nov 2026): the found swing
+    /// from takeaway to just after impact (every club position with none found), each point at its
+    /// frame's time on screen, coloured by speed, faint after impact. A club cut off by the
+    /// picture has no path (`ClubInFrame.leaving`), as in the review. Until then the export timed
+    /// points by frame number over the clip's nominal rate, which on a slow-motion clip warped the
+    /// speeds and paled the colours.
     static func buildClubTrailPoints(
         analysisResult: SwingAnalysisResult,
         videoFrame: CGRect,
         impactFrame: Int?,
         frameRate: Double
     ) -> [TrailPointExport] {
-        let sortedFrames = analysisResult.frames.sorted { $0.key < $1.key }
-        var points: [TrailPointExport] = []
-
-        // With a found swing the export draws what the player draws: the path from takeaway to
-        // just after impact, built by the same `ClubTrailProcessor`, each point at its frame's own
-        // time. Without one it falls back to every club position in the clip, as before.
-        if let swing = analysisResult.clubSwing {
-            let raw = sortedFrames.compactMap { frameIndex, frameData -> ClubTrailProcessor.RawDetection? in
-                guard let club = frameData.club, let head = club.clubHead else { return nil }
-                return ClubTrailProcessor.RawDetection(
-                    frameIndex: frameIndex, point: head.center, source: club.source, confidence: head.confidence
-                )
-            }
-            let trail = ClubTrailProcessor.buildTrail(
-                from: raw,
-                takeawayFrame: swing.takeaway.frameIndex,
-                impactFrame: swing.impact.frameIndex,
-                fps: frameRate
+        let sortedFrames = analysisResult.frames.values.sorted { $0.frameIndex < $1.frameIndex }
+        let swing = analysisResult.clubSwing
+        let clubs = sortedFrames.compactMap(\.club)
+        if let leaving = ClubInFrame.leaving(during: swing, clubs: clubs), !leaving.hasPath { return [] }
+        let raw = clubs.compactMap { club -> ClubTrailProcessor.RawDetection? in
+            guard let head = club.clubHead else { return nil }
+            return ClubTrailProcessor.RawDetection(frameIndex: club.frameIndex, point: head.center, source: club.source, confidence: head.confidence)
+        }
+        let aspect = videoFrame.height > 0 ? videoFrame.width / videoFrame.height : 9.0 / 16.0
+        let path = ClubPath.build(
+            detections: raw,
+            takeawayFrame: swing?.takeaway.frameIndex,
+            impactFrame: swing?.impact.frameIndex ?? impactFrame,
+            analysed: sortedFrames.map { (frameIndex: $0.frameIndex, time: $0.timestamp) },
+            fps: frameRate,
+            aspect: aspect
+        )
+        let impactTime = swing?.impact.time
+        return path.map { point in
+            let step = ClubPathStyle.speedStep(point.speed)
+            return TrailPointExport(
+                frameIndex: point.frameIndex,
+                point: CGPoint(x: videoFrame.origin.x + point.point.x * videoFrame.width, y: videoFrame.origin.y + point.point.y * videoFrame.height),
+                color: ClubPathStyle.speedCGColor(step: step),
+                step: step,
+                faded: impactTime.map { point.time > $0 + 0.001 } ?? false,
+                time: point.time,
+                afterGap: point.afterGap
             )
-            // Coloured by speed, as on the swing's own screen and its tile (the owner, 20 Nov
-            // 2026: one colouring everywhere). Until then a shared video was cyan back, yellow
-            // down and green after.
-            let times = trail.map { analysisResult.frames[$0.frameIndex]?.timestamp ?? Double($0.frameIndex) / max(frameRate, 1) }
-            let aspect = videoFrame.height > 0 ? videoFrame.width / videoFrame.height : 9.0 / 16.0
-            let speeds = TrailColorScheme.relativeSpeeds(points: trail.map(\.point), times: times, aspect: aspect, afterGap: trail.map(\.afterGap))
-            return trail.enumerated().map { index, trailPoint in
-                let color = UIColor(TrailColorScheme.relativeSpeedColor(speeds[index])).cgColor
-                return TrailPointExport(
-                    frameIndex: trailPoint.frameIndex,
-                    point: CGPoint(
-                        x: videoFrame.origin.x + trailPoint.point.x * videoFrame.width,
-                        y: videoFrame.origin.y + trailPoint.point.y * videoFrame.height
-                    ),
-                    color: color,
-                    time: analysisResult.frames[trailPoint.frameIndex]?.timestamp,
-                    afterGap: trailPoint.afterGap
-                )
-            }
         }
-
-        let topFrame = sortedFrames.first(where: { $0.value.phase?.phase == .top })?.key
-
-        for (frameIndex, frameData) in sortedFrames {
-            guard let club = frameData.club,
-                  let clubHead = club.clubHead else { continue }
-
-            let center = clubHead.center
-            let pixelX = videoFrame.origin.x + center.x * videoFrame.width
-            let pixelY = videoFrame.origin.y + center.y * videoFrame.height
-
-            let color: CGColor = if let phase = frameData.phase?.phase {
-                phase.trailColor
-            } else if let impact = impactFrame {
-                if frameIndex <= (topFrame ?? impact) {
-                    SwingPhase.toeUp.trailColor
-                } else if frameIndex <= impact {
-                    SwingPhase.midDownswing.trailColor
-                } else {
-                    SwingPhase.followThrough.trailColor
-                }
-            } else {
-                SwingPhase.toeUp.trailColor
-            }
-
-            points.append(TrailPointExport(
-                frameIndex: frameIndex,
-                point: CGPoint(x: pixelX, y: pixelY),
-                color: color
-            ))
-        }
-
-        return points
-    }
-
-    /// Compare two CGColors for equality
-    private static func colorsEqual(_ a: CGColor, _ b: CGColor) -> Bool {
-        guard let ac = a.components, let bc = b.components else { return false }
-        guard ac.count == bc.count else { return false }
-        for (av, bv) in zip(ac, bc) {
-            if abs(av - bv) > 0.01 { return false }
-        }
-        return true
-    }
-
-    /// Find the frame index of the top-of-backswing position
-    private static func findTopFrame(
-        in points: [(frameIndex: Int, point: CGPoint, phase: SwingPhase?)]
-    ) -> Int? {
-        // Look for explicit top phase annotation
-        for tp in points {
-            if tp.phase == .top { return tp.frameIndex }
-        }
-        // Fallback: highest Y position (top of frame = top of backswing for right-handed)
-        return points.min(by: { $0.point.y < $1.point.y })?.frameIndex
-    }
-
-    /// Find impact frame from velocity spike in club trail
-    private static func findImpactFromVelocity(
-        in points: [(frameIndex: Int, point: CGPoint, phase: SwingPhase?)],
-        topIndex: Int?
-    ) -> Int? {
-        guard points.count >= 3 else { return nil }
-        let startSearch = topIndex.flatMap { topIdx in
-            points.firstIndex(where: { $0.frameIndex >= topIdx })
-        } ?? points.count / 2
-
-        var maxVelocity: CGFloat = 0
-        var maxVelIdx: Int?
-
-        for i in max(1, startSearch) ..< points.count {
-            let dist = hypot(
-                points[i].point.x - points[i - 1].point.x,
-                points[i].point.y - points[i - 1].point.y
-            )
-            if dist > maxVelocity {
-                maxVelocity = dist
-                maxVelIdx = points[i].frameIndex
-            }
-        }
-        return maxVelIdx
     }
 
     // MARK: - Catmull-Rom Spline
-
-    /// Build a centripetal Catmull-Rom spline CGPath through the given points.
-    /// Matches the implementation in ClubTrailOverlayView for visual parity.
-    private static func buildCatmullRomPath(through points: [CGPoint]) -> CGPath {
-        let path = CGMutablePath()
-        guard points.count >= 2 else { return path }
-
-        if points.count == 2 {
-            path.move(to: points[0])
-            path.addLine(to: points[1])
-            return path
-        }
-
-        path.move(to: points[0])
-
-        for i in 0 ..< points.count - 1 {
-            let p0 = i > 0 ? points[i - 1] : points[i]
-            let p1 = points[i]
-            let p2 = points[i + 1]
-            let p3 = i + 2 < points.count ? points[i + 2] : points[i + 1]
-
-            let subdivisions = adaptiveSubdivisions(p0: p0, p1: p1, p2: p2, p3: p3)
-            let segmentPoints = centripetalSegment(p0: p0, p1: p1, p2: p2, p3: p3, subdivisions: subdivisions)
-
-            for point in segmentPoints {
-                path.addLine(to: point)
-            }
-        }
-
-        return path
-    }
 
     /// Generate points along a centripetal Catmull-Rom spline segment.
     /// Uses Barry and Goldman's pyramidal formulation with alpha = 0.5.

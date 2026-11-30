@@ -6,9 +6,9 @@ import SwiftUI
 /// app as well as from the App Store). Rewritten 18 Nov 2026 when analytics was removed: the old text
 /// described accounts, cloud sync and analytics the app doesn't have.
 ///
-/// The same text needs publishing at a public URL for App Store Connect (decision 13 in
-/// `Docs/APP_EXPERIENCE_PLAN_2026-11-17.md` §7.4: where it lives). Keep the two in step, and update
-/// `effectiveDate` whenever the text changes.
+/// The same text is published at https://kg54ktdvxx-gif.github.io/flushedgolf-privacy/ (repository
+/// `kg54ktdvxx-gif/flushedgolf-privacy`, since 23 Nov 2026), the address for App Store Connect. Keep the
+/// two in step, and update `effectiveDate` whenever the text changes.
 struct PrivacyPolicyView: View {
     static let effectiveDate = "23 November 2026"
     /// The app's own support address (the owner, 23 Nov 2026), also on the policy's web page

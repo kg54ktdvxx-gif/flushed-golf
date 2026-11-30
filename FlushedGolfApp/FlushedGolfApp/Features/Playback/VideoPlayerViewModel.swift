@@ -236,6 +236,12 @@ final class VideoPlayerViewModel {
         /// The club head was not seen between the point before this one and this one
         /// (`TrailPoint.afterGap`): no line joins them
         var afterGap = false
+        /// Put by the drawing between two stored positions (`TrailPoint.isInterpolated`), not one
+        /// the analysis saw or filled in: the checks from behind don't count it
+        var isDrawn = false
+
+        /// What the checks from behind count of this point: seen, filled in, or neither
+        var seenForChecks: Bool? { isDrawn ? nil : source.isSeen }
 
         func recolored(_ newColor: Color) -> ProcessedTrailPoint {
             ProcessedTrailPoint(
@@ -246,7 +252,8 @@ final class VideoPlayerViewModel {
                 time: time,
                 source: source,
                 confidence: confidence,
-                afterGap: afterGap
+                afterGap: afterGap,
+                isDrawn: isDrawn
             )
         }
     }

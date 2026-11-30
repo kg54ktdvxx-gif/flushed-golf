@@ -312,6 +312,10 @@ struct ImportWaitingView: View {
             if let shown, WaitingThoughts.all.indices.contains(shown) {
                 let thought = WaitingThoughts.all[shown]
                 VStack(alignment: .leading, spacing: Design.Space.gap) {
+                    Text("Golf Tips")
+                        .font(Design.TextStyle.sectionTitle)
+                        .foregroundStyle(Design.Palette.accent)
+                        .accessibilityAddTraits(.isHeader)
                     Text(thought.text)
                         .font(Design.TextStyle.screenTitle)
                         .foregroundStyle(Design.Palette.text)
@@ -345,7 +349,7 @@ struct ImportWaitingView: View {
             .accessibilityIdentifier("waiting.progress")
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .background(Design.Palette.ground.ignoresSafeArea())
+        .background { backdrop }
         .environment(\.colorScheme, .dark)
         // A thought for each clip: the first when the screen comes up, another when the next clip starts
         .task(id: job?.id) {
@@ -357,5 +361,29 @@ struct ImportWaitingView: View {
             shown = pick
             withAnimation(.easeIn(duration: 0.9)) { isVisible = true }
         }
+    }
+
+    /// The owner's photograph of a golfer walking down the course (Welcome's own), softly blurred
+    /// and darkened so the thought reads over it (the owner, 24 Nov 2026: the screen was all black)
+    private var backdrop: some View {
+        ZStack {
+            Design.Palette.ground
+            // Filled into the screen's own size, never widening it
+            Color.clear
+                .overlay {
+                    Image("welcome-walk")
+                        .resizable()
+                        .scaledToFill()
+                        .blur(radius: 5, opaque: true)
+                        .opacity(0.65)
+                }
+                .clipped()
+            LinearGradient(
+                colors: [Design.Palette.ground.opacity(0.35), Design.Palette.ground.opacity(0.85)],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
     }
 }

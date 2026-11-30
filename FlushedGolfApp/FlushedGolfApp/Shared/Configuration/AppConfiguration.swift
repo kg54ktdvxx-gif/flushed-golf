@@ -110,14 +110,19 @@ enum AppConfiguration {
 
         // MARK: Thermal Adaptation Frame Rates
 
-        /// Frame rate for fair thermal state
-        static let thermalFairFrameRate: Double = 120
+        // The owner, 29 Nov 2026: "I never want to reduce what we capture and prefer not to drop
+        // fps when possible". 240 holds at iOS's first heat level; the camera steps down only at
+        // the serious level. On 25 Nov in the sun 240 held while warm dropped frames; the film log
+        // counts the missing frames of each swing, so that is measured, not assumed.
+
+        /// Frame rate for fair thermal state: the full rate
+        static let thermalFairFrameRate: Double = 240
 
         /// Frame rate for serious thermal state
-        static let thermalSeriousFrameRate: Double = 60
+        static let thermalSeriousFrameRate: Double = 120
 
-        /// Frame rate for critical thermal state
-        static let thermalCriticalFrameRate: Double = 30
+        /// Frame rate for critical thermal state (filming is blocked there)
+        static let thermalCriticalFrameRate: Double = 60
 
         /// Interval between frames sent to remote devices
         static let streamInterval: TimeInterval = 0.05

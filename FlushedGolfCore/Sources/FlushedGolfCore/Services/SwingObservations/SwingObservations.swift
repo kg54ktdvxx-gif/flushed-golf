@@ -178,6 +178,17 @@ public struct SwingObservations: Equatable, Sendable {
         self.planeMissing = planeMissing
     }
 
+    /// A check from behind is made only where at least this many of the head's stored positions
+    /// in its stretch were seen, and no more than `maxFilledShare` of them filled in. Set on 25 Nov
+    /// 2026 on the 61 swings of that day's session and the 66 test swings from behind
+    /// (`TestResults/phone-2026-11-25-range-session/said`): with 4, a track finding is left on 1 of 60
+    /// and 11 of 66; the checks themselves need 5 heights (track) and 3 points (plane).
+    public static let minSeenPoints = 4
+    public static let maxFilledShare = 1.0 / 3.0
+
+    /// How much of the downswing's stored head positions were seen, 0 to 1; nil when not known
+    public var downswingSeen: Double?
+
     /// Within this many club lengths of the backswing is "the same track"
     public static let sameTrack = 0.10
     /// How far past a plane line, in club lengths, counts as over it
@@ -194,10 +205,28 @@ public extension SwingObservations {
         /// The club head was not seen between the point before this one and this one
         /// (`TrailPoint.afterGap`): nothing is measured across the two
         public let afterGap: Bool
-        public init(position: CGPoint, time: TimeInterval, afterGap: Bool = false) {
+        /// Whether the analysis saw the head on this frame (true) or filled it in between frames
+        /// where it was seen (false); nil for a point the drawing put between two stored ones,
+        /// which is not counted
+        public let seen: Bool?
+        public init(position: CGPoint, time: TimeInterval, afterGap: Bool = false, seen: Bool? = nil) {
             self.position = position
             self.time = time
             self.afterGap = afterGap
+            self.seen = seen
+        }
+    }
+
+    /// The stored head positions in a stretch: seen, and filled in between seen ones
+    struct SeenCount: Equatable, Sendable {
+        public var seen = 0
+        public var filled = 0
+        public var total: Int { seen + filled }
+        /// Enough of the head was seen there for a check to say something (the owner, 25 Nov 2026:
+        /// the card said the same of most swings; it read one to five points, mostly filled in).
+        /// With nothing known of what was seen (a path from before the points carried it), as before.
+        public var isEnough: Bool {
+            total == 0 || (seen >= SwingObservations.minSeenPoints && Double(filled) <= SwingObservations.maxFilledShare * Double(total))
         }
     }
 
@@ -262,10 +291,21 @@ public extension SwingObservations {
 
         // Outside, away from the golfer: the way from the hands to the ball
         let outside: CGFloat = ball.x >= hands.x ? 1 : -1
+        let wholeDown = seenCount(sorted, from: swing.top.time, to: swing.impact.time, shown: shown)
+        if wholeDown.total > 0 { result.downswingSeen = Double(wholeDown.seen) / Double(wholeDown.total) }
         // The top: the highest the club head went on the way back
         if let top = backswing.joined().min(by: { $0.y < $1.y }),
            let compared = compareTracks(backswing: backswing, downswing: downswing, ball: ball, top: top, outside: outside, clubLength: clubLength) {
-            result.path = compared
+            // Compared only where enough of both ways was seen at the heights read
+            let rise = top.y - ball.y
+            let band = (min(ball.y + rise * 0.3, ball.y + rise * 0.7), max(ball.y + rise * 0.3, ball.y + rise * 0.7))
+            let back = seenCount(sorted, from: swing.takeaway.time, to: swing.top.time, heights: band, shown: shown)
+            let down = seenCount(sorted, from: swing.top.time, to: swing.impact.time, heights: band, shown: shown)
+            if back.isEnough, down.isEnough {
+                result.path = compared
+            } else {
+                result.pathMissing = unseen
+            }
         } else {
             result.pathMissing = unseen
         }
@@ -279,11 +319,31 @@ public extension SwingObservations {
         let outOfSight = unseenOnTheWayDown(
             sorted, top: swing.top.time, impact: swing.impact.time, from: min(shoulder.y, hands.y), to: max(shoulder.y, hands.y)
         )
-        if !outOfSight {
+        let planeSeen = seenCount(
+            sorted, from: swing.top.time, to: swing.impact.time, heights: (min(shoulder.y, hands.y), max(shoulder.y, hands.y)), shown: shown
+        )
+        if !outOfSight, planeSeen.isEnough {
             result.plane = planeZone(downswing: Array(downswing.joined()), ball: ball, hands: hands, shoulder: shoulder, clubLength: clubLength)
         }
         if result.plane == nil { result.planeMissing = unseen }
         return result
+    }
+
+    /// The stored head positions between two times, and between two heights when given (the
+    /// picture's own y, smaller is higher): how many were seen and how many filled in
+    internal static func seenCount(
+        _ sorted: [PathPoint], from start: TimeInterval, to end: TimeInterval, heights: (CGFloat, CGFloat)? = nil, shown: (CGPoint) -> CGPoint
+    ) -> SeenCount {
+        var count = SeenCount()
+        for point in sorted where point.time >= start && point.time <= end {
+            guard let seen = point.seen else { continue }
+            if let heights {
+                let y = shown(point.position).y
+                guard y >= heights.0, y <= heights.1 else { continue }
+            }
+            if seen { count.seen += 1 } else { count.filled += 1 }
+        }
+        return count
     }
 
     /// The path between two times as the stretches the head was seen in, one after another: a

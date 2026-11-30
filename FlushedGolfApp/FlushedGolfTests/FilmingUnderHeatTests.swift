@@ -35,6 +35,18 @@ final class FilmingUnderHeatTests: XCTestCase {
         }
     }
 
+    /// The owner, 29 Nov 2026: "prefer not to drop fps when possible". 240 holds at the first heat
+    /// level; the camera steps down to 120 only at the serious level (60 at critical, where
+    /// filming is blocked)
+    func testTheFrameRateHolds240UntilThePhoneIsHot() {
+        typealias Tier = ThermalAdaptationService.ThermalTier
+        XCTAssertEqual(Tier.nominal.recommendedFrameRate, 240)
+        XCTAssertEqual(Tier.fair.recommendedFrameRate, 240)
+        XCTAssertEqual(Tier.serious.recommendedFrameRate, 120)
+        XCTAssertEqual(Tier.critical.recommendedFrameRate, 60)
+        XCTAssertTrue(FilmingConditions.heat(.critical)?.blocks == true, "critical blocks filming")
+    }
+
     func testShortMemorySwitchesOffNothingTheGolferNeeds() async throws {
         let model = try filming()
         for (level, share) in [(MemoryPressureHandler.PressureLevel.warning, 0.5), (.critical, 0.25), (.normal, 1.0)] {

@@ -12,9 +12,9 @@ final class ThumbnailGenerator: Sendable {
     func generateThumbnail(
         for videoURL: URL,
         atTime time: TimeInterval = 0.5,
-        swingID: String? = nil
+        swingID: String? = nil,
+        maximumSize size: CGSize = CGSize(width: 200, height: 150)
     ) async throws -> Data {
-        let size = CGSize(width: 200, height: 150)
 
         #if !os(watchOS)
             // Check cache first

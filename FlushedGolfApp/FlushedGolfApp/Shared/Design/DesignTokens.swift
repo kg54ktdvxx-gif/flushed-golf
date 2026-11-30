@@ -113,6 +113,12 @@ enum Design {
         static let number: Font = .largeTitle.bold()
         /// Read from the mat, three metres away: the same size at every text setting
         static let giant: Font = .system(size: 96, weight: .bold)
+        /// Read from the mat in the slim bar while filming, which leaves the picture free (the
+        /// owner, 25 Nov 2026): the same size at every text setting
+        static let large: Font = .system(size: 56, weight: .bold)
+        /// A symbol standing in for a picture on a first-open page, until the owner's picture
+        /// comes (25 Nov 2026). Fixed, like the picture it stands in for.
+        static let heroSymbol: Font = .system(size: 110, weight: .light)
         /// A figure on a card: the golfer on first open's two choices. Fixed, like the card.
         static let figure: Font = .system(size: 72)
     }

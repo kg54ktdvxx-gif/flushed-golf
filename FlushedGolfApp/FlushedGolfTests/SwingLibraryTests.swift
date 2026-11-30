@@ -301,6 +301,91 @@ final class SwingLibraryTests: XCTestCase {
         XCTAssertFalse(ShareSwingSheet.clubLeftPicture(result), "the path can be shared")
     }
 
+    // MARK: One path everywhere (29 Nov 2026, Docs/FEEDBACK_PLAN_2026-11-29.md items 1 and 4)
+
+    /// The review's path for a stored analysis, as `VideoPlayerViewModel` builds it
+    private func reviewPath(_ result: SwingAnalysisResult, aspect: CGFloat) -> [ClubPath.Point] {
+        let frames = result.frames.values.sorted { $0.frameIndex < $1.frameIndex }
+        let raw = frames.compactMap(\.club).compactMap { club -> ClubTrailProcessor.RawDetection? in
+            club.clubHead.map { ClubTrailProcessor.RawDetection(frameIndex: club.frameIndex, point: $0.center, source: club.source, confidence: $0.confidence) }
+        }
+        return ClubPath.build(
+            detections: raw, takeawayFrame: result.clubSwing?.takeaway.frameIndex, impactFrame: result.clubSwing?.impact.frameIndex,
+            analysed: frames.map { (frameIndex: $0.frameIndex, time: $0.timestamp) }, fps: 120, aspect: aspect
+        )
+    }
+
+    /// A tile's path is the review's: the same points and speeds, thinned, with impact kept so the
+    /// follow-through can be drawn faint
+    func testATilesPathIsTheReviewsPath() throws {
+        let stored = try analysis(clubCutOffOn: 0 ..< 0)
+        let result = try JSONDecoder().decode(SwingAnalysisResult.self, from: stored)
+        let review = reviewPath(result, aspect: 9.0 / 16.0)
+        let preview = SwingPreview.build(analysisCache: stored, clubs: nil, fps: 120, aspect: 9.0 / 16.0)
+        XCTAssertEqual(preview.version, 11)
+        XCTAssertGreaterThan(preview.path.count, 2)
+        for (index, point) in preview.path.enumerated() {
+            let same = try XCTUnwrap(review.first { $0.point == point }, "point \(index) is one of the review's")
+            XCTAssertEqual(preview.speeds[index], same.speed, accuracy: 1e-9, "with the review's speed")
+        }
+        let impact = try XCTUnwrap(preview.impactIndex)
+        XCTAssertEqual(preview.path[impact], try XCTUnwrap(review.first { $0.frameIndex >= 200 }).point, "impact is a kept point")
+        XCTAssertLessThan(impact, preview.path.count - 1, "the follow-through after it is on the tile, to be drawn faint")
+        XCTAssertNotNil(preview.addressTime)
+    }
+
+    /// Thinning by shape keeps a corner that thinning by index cut
+    func testThinningATilesPathKeepsItsCorners() {
+        // Up 300 points and back down 300: the top is at 300
+        let points = (0 ... 600).map { index in CGPoint(x: Double(index) / 600, y: 1 - Double(300 - abs(300 - index)) / 300) }
+        let kept = SwingPreview.keptIndices(points: points, afterGap: Array(repeating: false, count: points.count), aspect: 1, maximum: 120)
+        XCTAssertLessThanOrEqual(kept.count, 120)
+        XCTAssertTrue(kept.contains(300), "the top")
+        XCTAssertEqual(kept.first, 0)
+        XCTAssertEqual(kept.last, 600)
+        let always = SwingPreview.keptIndices(points: points, afterGap: Array(repeating: false, count: points.count), aspect: 1, maximum: 120, always: [123])
+        XCTAssertTrue(always.contains(123))
+    }
+
+    /// The shared video draws the review's path: the same points, the same speed colours and the
+    /// follow-through faint
+    func testTheSharedVideosPathIsTheReviewsPath() throws {
+        let result = try JSONDecoder().decode(SwingAnalysisResult.self, from: analysis(clubCutOffOn: 0 ..< 0))
+        let frame = CGRect(x: 0, y: 0, width: 1080, height: 1920)
+        let review = reviewPath(result, aspect: frame.width / frame.height)
+        let exported = VideoOverlayCompositor.buildClubTrailPoints(analysisResult: result, videoFrame: frame, impactFrame: 200, frameRate: 120)
+        XCTAssertEqual(exported.count, review.count)
+        for (shared, own) in zip(exported, review) {
+            XCTAssertEqual(shared.point.x, own.point.x * 1080, accuracy: 1e-6)
+            XCTAssertEqual(shared.point.y, own.point.y * 1920, accuracy: 1e-6)
+            XCTAssertEqual(shared.step, ClubPathStyle.speedStep(own.speed))
+            XCTAssertEqual(shared.time ?? -1, own.time, accuracy: 1e-9)
+            XCTAssertEqual(shared.faded, own.time > 200.0 / 120 + 0.001, "faint after impact, as in the review")
+        }
+        XCTAssertTrue(exported.contains { $0.faded })
+        // The same strokes as the review would make of the same points
+        let strokes = ClubPathStyle.strokes(
+            positions: exported.map(\.point), colours: exported.map(\.step), faded: exported.map(\.faded), afterGap: exported.map(\.afterGap)
+        )
+        XCTAssertTrue(strokes.contains { $0.faded })
+        XCTAssertTrue(strokes.contains { !$0.faded })
+        // The plane lines from behind come with it
+        XCTAssertNotNil(VideoOverlayCompositor.planeLines(in: result, videoFrame: frame, isLeftHanded: false))
+    }
+
+    /// The watermark: the app's mark and its name, bottom right, far larger than the name alone was
+    func testTheWatermarkIsTheLogoBottomRight() {
+        let size = CGSize(width: 1080, height: 1920)
+        let text = CGSize(width: 260, height: 46)
+        let layout = VideoOverlayCompositor.watermarkLayout(outputSize: size, textSize: text)
+        XCTAssertGreaterThanOrEqual(layout.icon.width, size.width * 0.07 - 0.5)
+        XCTAssertGreaterThanOrEqual(VideoOverlayCompositor.watermarkFontSize(outputWidth: size.width), 37, "about 2.7 times the old 14 px")
+        XCTAssertGreaterThan(layout.icon.minX, size.width / 2, "on the right")
+        XCTAssertGreaterThan(layout.icon.minY, size.height * 0.85, "at the foot")
+        XCTAssertLessThanOrEqual(layout.text.x + text.width, size.width - size.width * 0.03 + 0.5, "inside the margin")
+        XCTAssertNotNil(UIImage(named: "BrandMark"), "the mark ships with the app")
+    }
+
     /// With more points than a tile keeps, a gap between two kept points is still a gap
     func testAGapSurvivesTheThinningOfATilesPath() throws {
         // 240 frames, the mark on the border on 60 of them: about 175 points thinned to 80
@@ -361,9 +446,10 @@ final class SwingLibraryTests: XCTestCase {
     }
 
     /// A preview saved before this was known is made again. So is one saved before the path had
-    /// gaps (23 Nov 2026): it holds a path joined across them, or none where there is one now.
+    /// gaps (23 Nov 2026): it holds a path joined across them, or none where there is one now. And
+    /// one saved before a check needed enough of the head seen (25 Nov 2026).
     func testAPreviewFromBeforeTheClubLeftThePictureRuleIsNotUsed() {
-        XCTAssertEqual(SwingPreview.currentVersion, 9)
+        XCTAssertEqual(SwingPreview.currentVersion, 11)
     }
 
     /// No analysis: no lines made up
@@ -523,6 +609,188 @@ final class SwingLibraryTests: XCTestCase {
         XCTAssertTrue(last.isFavorite)
         XCTAssertFalse(first.isFavorite, "only the last swing")
         XCTAssertEqual(session.toggleKeep(modelContext: context), false, "pressed again, the star comes off")
+    }
+
+    /// The card sets this swing against the golfer's own (the owner, 25 Nov 2026: the card said
+    /// much the same of every swing)
+    func testATempoIsSetAgainstTheGolfersOwn() {
+        let day = date(day: 25, hour: 17, minute: 0)
+        func sample(_ minutes: Double, _ back: Double, _ down: Double) -> TempoAgainstOwn.Sample {
+            .init(id: UUID(), recordedAt: day.addingTimeInterval(minutes * 60), ratio: back / down, backswing: back, downswing: down)
+        }
+        // Five earlier swings on other days, back 0.95 s and down 0.36 s in the middle
+        let earlier = [0.90, 0.93, 0.95, 0.97, 1.00].enumerated().map { index, back in
+            sample(-Double(index + 1) * 24 * 60, back, 0.36)
+        }
+        let today = [sample(0, 0.92, 0.35), sample(2, 0.94, 0.37)]
+        let this = sample(4, 0.89, 0.36)
+        let own = TempoAgainstOwn.make(this: this, others: earlier + today)
+        XCTAssertEqual(own.usual?.count, 7, "the earlier swings of today count too")
+        XCTAssertEqual(own.usual?.backswing ?? 0, 0.94, accuracy: 1e-9)
+        XCTAssertEqual(own.sentence, "Against your usual 2½:1 (7 swings, last 30 days): 0.05 s quicker back, the same coming down.")
+        XCTAssertEqual(own.place, "Swing 3 of 3 today")
+        XCTAssertEqual(own.today.map(\.id), today.map(\.id) + [this.id])
+        XCTAssertNil(own.cue, "2.47 against a usual of 2.63: near it")
+        let quick = TempoAgainstOwn.make(this: sample(6, 0.70, 0.36), others: earlier + today)
+        XCTAssertEqual(quick.cue, "A quicker backswing than your usual: smooth back, then let it go.")
+        let slow = TempoAgainstOwn.make(this: sample(6, 1.20, 0.36), others: earlier + today)
+        XCTAssertEqual(slow.cue, "A slower backswing than your usual: keep it moving to the top.")
+
+        // Fewer than five earlier swings: no usual, still today's place
+        let few = TempoAgainstOwn.make(this: this, others: today)
+        XCTAssertNil(few.sentence)
+        XCTAssertEqual(few.place, "Swing 3 of 3 today")
+        // A swing a month and more ago is left out
+        let old = TempoAgainstOwn.make(this: this, others: earlier.map {
+            .init(id: $0.id, recordedAt: $0.recordedAt.addingTimeInterval(-31 * 24 * 60 * 60), ratio: $0.ratio, backswing: $0.backswing, downswing: $0.downswing)
+        })
+        XCTAssertNil(old.usual)
+        XCTAssertEqual(ReviewFindingsContent.nominalRate(237.4), 240)
+        XCTAssertEqual(ReviewFindingsContent.nominalRate(119.9), 120)
+        XCTAssertEqual(ReviewFindingsContent.nominalRate(90), 90)
+    }
+
+    /// After each swing the voice gives one cue from the tempo (the owner, 25 Nov 2026: "Shot
+    /// seven, good shot" should help instead); nothing of what is not measured
+    func testTheVoiceGivesOneTempoCueAfterEachSwing() {
+        typealias Session = PracticeSessionController
+        // Against the usual band
+        XCTAssertEqual(Session.coachCue(ratio: 2.0, backswing: 0.7, downswing: 0.35, club: .irons, usual: nil), .quick)
+        XCTAssertEqual(Session.coachCue(ratio: 5.0, backswing: 1.5, downswing: 0.3, club: .irons, usual: nil), .slow)
+        XCTAssertEqual(Session.coachCue(ratio: 3.0, backswing: 0.9, downswing: 0.3, club: .irons, usual: nil), .good)
+        // In the band but well off the golfer's own
+        XCTAssertEqual(Session.coachCue(ratio: 3.0, backswing: 0.9, downswing: 0.3, club: .irons, usual: 2.4), .slow)
+        XCTAssertEqual(Session.coachCue(ratio: 2.6, backswing: 0.78, downswing: 0.3, club: .irons, usual: 3.2), .quick)
+        XCTAssertEqual(Session.coachCue(ratio: 2.6, backswing: 0.78, downswing: 0.3, club: .irons, usual: 2.8), .good)
+
+        // One short line, about 2.5 s at the voice's rate (29 Nov 2026)
+        XCTAssertEqual(Session.coachLine(number: 7, ratio: 2.0, cue: .quick, previous: nil), "2 to one. Smooth back.")
+        XCTAssertEqual(Session.coachLine(number: 8, ratio: 2.1, cue: .quick, previous: .quick), "2 to one. Again, smooth back.")
+        XCTAssertEqual(Session.coachLine(number: 9, ratio: 3.0, cue: .good, previous: .quick), "3 to one. Good tempo.")
+        XCTAssertEqual(Session.coachLine(number: 9, ratio: 3.5, cue: .slow, previous: nil), "3 and a half to one. Keep it moving.")
+        for cue in [Session.Cue.quick, .slow, .good] {
+            for previous in [cue, nil] {
+                let words = Session.coachLine(number: 1, ratio: 3.5, cue: cue, previous: previous).split(separator: " ").count
+                XCTAssertLessThanOrEqual(words, 10, "about 3 s at most; most lines about 2 s")
+            }
+        }
+    }
+
+    // MARK: The voice's rules (29 Nov 2026, Docs/FEEDBACK_PLAN_2026-11-29.md item 3)
+
+    /// A line being said is never cut off; a confirmation comes next, after it, and what was
+    /// queued about a swing goes
+    @MainActor
+    func testTheVoiceNeverCutsALineAndConfirmsAfterIt() {
+        UserDefaults.standard.set(true, forKey: PracticePreferences.voicePromptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey) }
+        var said: [String] = []
+        let voice = PracticeVoice(testSpeaker: { said.append($0) })
+        voice.say("Swing 3. Good one?", kind: .feedback)
+        var droppedTempo = false
+        voice.say("3 to one. Good tempo.", kind: .feedback, onDrop: { droppedTempo = true })
+        voice.say("Kept.", kind: .confirmation)
+        XCTAssertEqual(said, ["Swing 3. Good one?"], "nothing interrupts the line in progress")
+        voice.lineEnded()
+        XCTAssertEqual(said, ["Swing 3. Good one?", "Kept."], "the confirmation is next")
+        XCTAssertTrue(droppedTempo, "the queued feedback is dropped, not said late")
+        voice.lineEnded()
+        XCTAssertTrue(voice.isQuiet)
+    }
+
+    /// Feedback that has gone stale by its turn, or comes while the golfer is at address, is dropped
+    @MainActor
+    func testTheVoiceDropsALateLine() {
+        UserDefaults.standard.set(true, forKey: PracticePreferences.voicePromptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey) }
+        var said: [String] = []
+        let voice = PracticeVoice(testSpeaker: { said.append($0) })
+        var nextSwingSaved = false
+        voice.say("Your phone is hot.")
+        voice.say("3 to one. Good tempo.", kind: .feedback, isStale: { nextSwingSaved })
+        nextSwingSaved = true
+        voice.lineEnded()
+        XCTAssertEqual(said, ["Your phone is hot."])
+        XCTAssertEqual(voice.dropped, ["3 to one. Good tempo."])
+
+        voice.golferBusy = true
+        voice.say("2 to one. Smooth back.", kind: .feedback)
+        voice.say("Your phone has cooled.")
+        XCTAssertEqual(said, ["Your phone is hot."], "nothing new starts at address")
+        XCTAssertEqual(voice.dropped.last, "2 to one. Smooth back.", "feedback at address is dropped")
+        voice.golferBusy = false
+        XCTAssertEqual(said.last, "Your phone has cooled.", "a prompt waits for the golfer, then is said")
+    }
+
+    /// The window to answer "Good one?" opens when the question is heard, not when it is queued
+    @MainActor
+    func testTheCallWindowOpensWhenTheQuestionIsHeard() {
+        UserDefaults.standard.set(true, forKey: PracticePreferences.voicePromptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey) }
+        var said: [String] = []
+        let voice = PracticeVoice(testSpeaker: { said.append($0) })
+        var opened = false
+        voice.say("3 to one. Good tempo.", kind: .feedback)
+        voice.say("Swing 4. Good one?", kind: .feedback, onStart: { opened = true })
+        voice.lineStarted()
+        XCTAssertFalse(opened, "the line before is being heard")
+        voice.lineEnded()
+        XCTAssertEqual(said.last, "Swing 4. Good one?")
+        XCTAssertFalse(opened, "queued to speak, not yet heard")
+        voice.lineStarted()
+        XCTAssertTrue(opened)
+    }
+
+    /// The best voice on the phone speaks, not the basic one (the owner, 25 Nov 2026: "very robotic")
+    func testTheBestInstalledVoiceIsChosen() {
+        typealias Voice = VoiceChoice.Candidate
+        let voices = [
+            Voice(identifier: "basic-us", language: "en-US", quality: 1),
+            Voice(identifier: "enhanced-gb", language: "en-GB", quality: 2),
+            Voice(identifier: "premium-au", language: "en-AU", quality: 3),
+            Voice(identifier: "premium-fr", language: "fr-FR", quality: 3),
+            Voice(identifier: "basic-gb", language: "en-GB", quality: 1),
+        ]
+        XCTAssertEqual(VoiceChoice.best(of: voices, for: "en-GB"), "premium-au", "quality first")
+        XCTAssertEqual(VoiceChoice.best(of: voices.filter { $0.quality < 3 }, for: "en-GB"), "enhanced-gb")
+        XCTAssertEqual(VoiceChoice.best(of: voices.filter { $0.quality == 1 }, for: "en-GB"), "basic-gb", "the phone's own region at the same quality")
+        XCTAssertEqual(VoiceChoice.best(of: voices, for: "fr-CA"), "premium-fr")
+        XCTAssertNil(VoiceChoice.best(of: voices, for: "de-DE"))
+    }
+
+    /// The phone's heat lowering or raising the camera's rate is said once per change, only during
+    /// a session (the owner, 25 Nov 2026), and shown as a chip below the full rate
+    @MainActor
+    func testTheHeatChangingTheFrameRateIsSaidOncePerChange() {
+        UserDefaults.standard.set(false, forKey: PracticePreferences.voicePromptsKey)
+        defer { UserDefaults.standard.removeObject(forKey: PracticePreferences.voicePromptsKey) }
+
+        let session = PracticeSessionController(state: .ready, savedSwings: [])
+        // 240 holds at the first heat level (the owner, 29 Nov 2026): no change, nothing said
+        XCTAssertNil(session.filmingRateChanged(to: ThermalAdaptationService.ThermalTier.fair.recommendedFrameRate))
+        // A step down is the serious level, and is said
+        XCTAssertEqual(
+            session.filmingRateChanged(to: 120),
+            "Your phone is hot, so it's filming at 120 frames a second. Take it out of its case and shade it between swings."
+        )
+        XCTAssertNil(session.filmingRateChanged(to: 120), "not again for the same rate")
+        XCTAssertEqual(
+            session.filmingRateChanged(to: 60),
+            "Your phone is very hot, so it's filming at 60 frames a second. Let it cool in the shade before filming more."
+        )
+        XCTAssertEqual(session.filmingRateChanged(to: 120), "Your phone is cooling. Filming at 120 frames a second.")
+        XCTAssertEqual(session.filmingRateChanged(to: 240), "Your phone has cooled. Filming at 240 frames a second again.")
+        XCTAssertEqual(session.filmingRateChanged(to: 120)?.hasPrefix("Your phone is hot"), true)
+        XCTAssertEqual(session.filmingRateChanged(to: 240), "Your phone has cooled. Filming at 240 frames a second again.")
+        // A rise with no warning before it is not said
+        XCTAssertNil(PracticeText.heatLine(rate: 240, previous: 120, warned: false))
+
+        let idle = PracticeSessionController(state: .idle, savedSwings: [])
+        XCTAssertNil(idle.filmingRateChanged(to: 120), "outside a session only the chip shows it")
+
+        XCTAssertNil(PracticeText.rateChip(240))
+        XCTAssertEqual(PracticeText.rateChip(120), "Filming at 120 fps · phone hot")
+        XCTAssertEqual(PracticeText.rateChip(60), "Filming at 60 fps · phone very hot")
     }
 
     /// Outside a session, with no swing yet, or while a swing is being recorded, a press does nothing

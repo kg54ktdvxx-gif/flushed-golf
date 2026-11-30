@@ -8,6 +8,7 @@
 // Help, the privacy policy and true acknowledgements; analytics removed; the storage count
 // includes the database; Delete all removes every record and file (APP_EXPERIENCE_PLAN §3.10).
 
+import AVFoundation
 import SwiftData
 import SwiftUI
 
@@ -17,6 +18,8 @@ import SwiftUI
 enum PracticePreferences {
     /// Spoken prompts during a practice session ("Ready", "Swing four saved").
     static let voicePromptsKey = "practice_voice_prompts"
+    /// The voice the golfer chose in Settings › Voice; none for the best on the phone
+    static let voiceIdentifierKey = "practice_voice_identifier"
 }
 
 // MARK: - SettingsSheet
@@ -37,6 +40,11 @@ struct SettingsSheet: View {
     @State private var showTVHelp = false
     @State private var showTempo = false
     @State private var deleteFailures = 0
+    /// Eco Mode (29 Nov 2026): off by default
+    @AppStorage(EcoMode.key) private var ecoMode = false
+    #if DEBUG
+        @State private var trialsRefresh = 0
+    #endif
 
     private let settings = AppSettings.shared
 
@@ -68,6 +76,23 @@ struct SettingsSheet: View {
                     .tint(Design.Palette.accent)
                     .frame(minHeight: 52)
                     .accessibilityIdentifier("settings.voicePrompts")
+                    // Which voice speaks (the owner, 25 Nov 2026: the voice was "very robotic")
+                    NavigationLink { VoiceSettingsView() } label: {
+                        DesignRow(title: "Voice") { DesignRowValue(text: VoiceSettingsView.currentName) }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.voice")
+                }
+
+                section("Filming", footer: "Keeps your phone cooler in the sun: the screen dims sooner and swings are analysed when you stop filming. What you film is never reduced.") {
+                    Toggle(isOn: $ecoMode) {
+                        Text("Eco Mode")
+                            .font(Design.TextStyle.body)
+                            .foregroundStyle(Design.Palette.text)
+                    }
+                    .tint(Design.Palette.accent)
+                    .frame(minHeight: 52)
+                    .accessibilityIdentifier("settings.ecoMode")
                 }
 
                 section("Help") {
@@ -118,6 +143,34 @@ struct SettingsSheet: View {
                         ))
                         .tint(Design.Palette.accent)
                         .frame(minHeight: 52)
+                        // Development only (Guideline 2.3.1): the switches that were filming trials
+                        Toggle("Echo-cancelled microphone", isOn: Binding(
+                            get: { FilmingTrials.echoCancelledInput },
+                            set: { UserDefaults.standard.set($0, forKey: FilmingTrials.echoCancelledInputKey); trialsRefresh += 1 }
+                        ))
+                        .tint(Design.Palette.accent)
+                        .frame(minHeight: 52)
+                        .id("echo-\(trialsRefresh)")
+                        DesignRow(title: "Analyse swings") {
+                            Picker("Analyse swings", selection: Binding(
+                                get: { FilmingTrials.analysisTimingOverride?.rawValue ?? "" },
+                                set: {
+                                    if $0.isEmpty {
+                                        UserDefaults.standard.removeObject(forKey: FilmingTrials.analysisTimingKey)
+                                    } else {
+                                        UserDefaults.standard.set($0, forKey: FilmingTrials.analysisTimingKey)
+                                    }
+                                    trialsRefresh += 1
+                                }
+                            )) {
+                                Text("As Eco Mode says").tag("")
+                                ForEach(FilmingTrials.AnalysisTiming.allCases) { Text($0.title).tag($0.rawValue) }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(Design.Palette.secondText)
+                            .fixedSize()
+                        }
+                        .id("timing-\(trialsRefresh)")
                     }
                 #endif
 
@@ -248,5 +301,106 @@ struct SettingsSheet: View {
         deleteFailures = settings.removeAllFiles()
         storageUsed = settings.calculateStorageUsed()
         UINotificationFeedbackGenerator().notificationOccurred(deleteFailures == 0 ? .success : .warning)
+    }
+}
+
+// MARK: - VoiceSettingsView
+
+/// The voice that speaks during a session: the best on the phone, or one the golfer picks, each
+/// heard before choosing. Better voices are downloaded in the Settings app; an app can't open that
+/// page, so the footer says where it is.
+struct VoiceSettingsView: View {
+    @AppStorage(PracticePreferences.voiceIdentifierKey) private var chosen = ""
+    @State private var synthesizer = AVSpeechSynthesizer()
+
+    private static let sample = "Swing seven. Tempo three to one. Good tempo."
+
+    /// The phone's voices in its own language, best first
+    static var voices: [AVSpeechSynthesisVoice] {
+        let language = Locale.current.language.languageCode?.identifier ?? "en"
+        // Not the novelty voices (Zarvox, Wobble…) nor the golfer's Personal Voice
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.hasPrefix(language) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice) }
+            .sorted { $0.quality.rawValue != $1.quality.rawValue ? $0.quality.rawValue > $1.quality.rawValue : $0.name < $1.name }
+    }
+
+    /// What Settings shows beside "Voice"
+    static var currentName: String {
+        let id = UserDefaults.standard.string(forKey: PracticePreferences.voiceIdentifierKey) ?? ""
+        return AVSpeechSynthesisVoice(identifier: id)?.name ?? "Automatic"
+    }
+
+    var body: some View {
+        List {
+            Section {
+                row(title: "Automatic", detail: "The best voice on this iPhone", identifier: "")
+            }
+            ForEach([AVSpeechSynthesisVoiceQuality.premium, .enhanced, .default], id: \.rawValue) { quality in
+                let group = Self.voices.filter { $0.quality == quality }
+                if !group.isEmpty {
+                    Section(Self.title(quality)) {
+                        ForEach(group, id: \.identifier) { voice in
+                            row(title: voice.name, detail: Self.accent(voice.language), identifier: voice.identifier)
+                        }
+                    }
+                }
+            }
+            Section {
+            } footer: {
+                Text("For a more natural voice, open the Settings app, then Accessibility › Spoken Content › Voices › English, and download a voice marked Premium or Enhanced. It appears here once it has downloaded.")
+            }
+        }
+        .navigationTitle("Voice")
+        .navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden)
+        .background(Design.Palette.ground)
+        .tint(Design.Palette.accent)
+    }
+
+    private func row(title: String, detail: String, identifier: String) -> some View {
+        Button {
+            chosen = identifier
+            play(identifier)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundStyle(Design.Palette.text)
+                    Text(detail)
+                        .font(Design.TextStyle.note)
+                        .foregroundStyle(Design.Palette.secondText)
+                }
+                Spacer()
+                if chosen == identifier {
+                    Image(symbol: .check)
+                        .foregroundStyle(Design.Palette.accent)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(chosen == identifier ? .isSelected : [])
+        .accessibilityHint("Plays a sample")
+        .accessibilityIdentifier("voice.\(identifier.isEmpty ? "automatic" : identifier)")
+    }
+
+    /// The sample in the voice picked, through the speaker as the session would
+    private func play(_ identifier: String) {
+        synthesizer.stopSpeaking(at: .immediate)
+        let utterance = AVSpeechUtterance(string: Self.sample)
+        utterance.voice = identifier.isEmpty ? PracticeVoice.bestVoice : AVSpeechSynthesisVoice(identifier: identifier)
+        synthesizer.speak(utterance)
+    }
+
+    static func title(_ quality: AVSpeechSynthesisVoiceQuality) -> String {
+        switch quality {
+        case .premium: "Premium"
+        case .enhanced: "Enhanced"
+        default: "Standard"
+        }
+    }
+
+    /// "en-GB" → "British English"
+    static func accent(_ language: String) -> String {
+        Locale.current.localizedString(forIdentifier: language) ?? language
     }
 }

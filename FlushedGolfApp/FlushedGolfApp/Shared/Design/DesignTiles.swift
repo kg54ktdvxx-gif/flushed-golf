@@ -11,8 +11,11 @@ import SwiftUI
 
 // MARK: - DesignClubPath
 
-/// A swing's club path, drawn small over its picture: one line, coloured by speed as on the
-/// swing's own screen (pale where the club is slow, orange where it is fast)
+/// A swing's club path, drawn small over its picture, the way the swing's own screen draws it
+/// (`ClubPathStyle`, 29 Nov 2026): a curve coloured by speed (blue where the club is slow, orange
+/// where it is fast) with a soft edge, and the follow-through after impact drawn faint. Until then
+/// a tile drew straight lines with a dark edge and the follow-through at full strength, so it did
+/// not look like the swing it opened (the owner, 29 Nov 2026).
 struct DesignClubPath: View {
     /// The path's points, already placed in the view's own space
     let points: [CGPoint]
@@ -21,26 +24,30 @@ struct DesignClubPath: View {
     /// The points the club head went unseen before (`SwingPreview.gaps`): the line stops at the
     /// point before each and starts again at it
     var gaps: Set<Int> = []
-    /// 1 is the review screen's weight; a tile is drawn lighter
-    var weight: CGFloat = 0.7
+    /// The point at impact (`SwingPreview.impactIndex`): the path after it is drawn faint
+    var impactIndex: Int?
+    /// The width of the picture the path is drawn on, for the line's weight
+    var pictureWidth: CGFloat = 402
+    /// The thinnest the line may be, so it reads on a small tile
+    static let minimumLine: CGFloat = 1.6
 
     var body: some View {
         Canvas { context, _ in
             guard points.count > 1 else { return }
-            let width = 3 * weight
-            // A thin dark edge under the whole line, so it shows on a bright frame
-            var whole = Path()
-            for (index, point) in points.enumerated() {
-                if index == 0 || gaps.contains(index) { whole.move(to: point) } else { whole.addLine(to: point) }
-            }
-            context.stroke(whole, with: .color(Design.Palette.markEdge), style: StrokeStyle(lineWidth: width + 1.5, lineCap: .round, lineJoin: .round))
-            // Then the line itself, each stretch in the colour of the speed it ends at
-            for index in 1 ..< points.count where !gaps.contains(index) {
-                var stretch = Path()
-                stretch.move(to: points[index - 1])
-                stretch.addLine(to: points[index])
-                let speed = index < speeds.count ? speeds[index] : 0
-                context.stroke(stretch, with: .color(TrailColorScheme.relativeSpeedColor(speed)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            let strokes = ClubPathStyle.strokes(
+                positions: points,
+                colours: points.indices.map { ClubPathStyle.speedStep($0 < speeds.count ? speeds[$0] : 0) },
+                faded: points.indices.map { index in impactIndex.map { index > $0 } ?? false },
+                afterGap: points.indices.map { gaps.contains($0) }
+            )
+            let line = ClubPathStyle.lineWidth(pictureWidth: pictureWidth, minimum: Self.minimumLine)
+            let glow = ClubPathStyle.glowWidth(pictureWidth: pictureWidth, minimum: Self.minimumLine)
+            for stroke in strokes {
+                let path = Path(stroke.path)
+                let strength = stroke.faded ? ClubPathStyle.fadedOpacity : 1
+                let colour = TrailColorScheme.relativeSpeedColor(Double(stroke.colour) / 10)
+                context.stroke(path, with: .color(colour.opacity(ClubPathStyle.glowOpacity * strength)), style: StrokeStyle(lineWidth: glow, lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(colour.opacity(strength)), style: StrokeStyle(lineWidth: line, lineCap: .round, lineJoin: .round))
             }
         }
         .allowsHitTesting(false)

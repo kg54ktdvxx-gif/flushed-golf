@@ -212,6 +212,7 @@ final class CaptureViewModel: AutoDetectionDelegate {
     func cleanup() {
         // Cancel tracked tasks
         successDismissTask?.cancel()
+        if AppSounds.camera === cameraService { AppSounds.camera = nil }
         #if DEBUG
             fileCamera?.stop()
             fileCamera = nil
@@ -242,6 +243,16 @@ final class CaptureViewModel: AutoDetectionDelegate {
 
     /// Current thermal adaptation tier (for UI display)
     private(set) var thermalTier: ThermalAdaptationService.ThermalTier = .nominal
+
+    /// Swings being analysed now, for the film log's heat lines
+    private(set) var analysesRunning = 0
+
+    /// The pose check's looks a second now, for the film log's heat lines
+    var looksPerSecond: Double { cameraService.looksNow.withLock { $0 } }
+
+    /// The rate the camera films at now: lowered with the phone's heat and raised again as it
+    /// cools (`applyHeat`). Film says each change aloud during a session (the owner, 25 Nov 2026).
+    private(set) var filmingFrameRate: Double = ThermalAdaptationService.ThermalTier.nominal.recommendedFrameRate
 
     /// Whether the frame rate has been thermally reduced below the user's preferred rate
     var isThermallyThrottled: Bool {
@@ -309,11 +320,18 @@ final class CaptureViewModel: AutoDetectionDelegate {
     func applyHeat(_ tier: ThermalAdaptationService.ThermalTier, frameRate newFrameRate: Double) async {
         // Update UI state
         thermalTier = tier
+        // Eco Mode: fewer body looks when warm. The bit rate is never lowered (the owner, 29 Nov 2026)
+        let slowerLooks = EcoMode.slowerLooksWhenHot
+        await Task { @CameraActor in
+            self.cameraService.limitLooks(forHeat: tier, slower: slowerLooks)
+        }.value
 
         // Adjust the camera's hardware capture frame rate
-        await Task { @CameraActor in
-            self.cameraService.adjustCaptureFrameRate(newFrameRate)
+        let applied = await Task { @CameraActor in
+            (rate: self.cameraService.adjustCaptureFrameRate(newFrameRate), hasCamera: self.cameraService.hasVideoDevice)
         }.value
+        // Without a camera (the simulator) the rate asked for stands in for the one applied
+        filmingFrameRate = applied.hasCamera ? applied.rate : newFrameRate
 
         // Also adjust the analysis frame throttler proportionally
         switch thermalTier {
@@ -387,6 +405,8 @@ final class CaptureViewModel: AutoDetectionDelegate {
 
                 // Audio confirmation: rising double-beep tells the golfer "saved, hit another"
                 self.audioService.playSound(.swingSaved)
+                // Its two notes last about a third of a second: kept out of the next swing's sound
+                AppSounds.played("saved beep", lasting: 0.35)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
 
                 // Brief visual banner — auto-dismiss after 3s (user is 8-12 feet away)
@@ -540,6 +560,8 @@ final class CaptureViewModel: AutoDetectionDelegate {
 
     func startCamera() async {
         appDebug(.camera, "📹 CaptureViewModel: startCamera() called")
+        // The app's own sounds are kept out of the swings this camera records
+        AppSounds.camera = cameraService
 
         // Guard against double initialization
         guard captureSession == nil else {
@@ -586,6 +608,16 @@ final class CaptureViewModel: AutoDetectionDelegate {
             }
 
             appDebug(.camera, "📹 CaptureViewModel: Camera started successfully!")
+
+            // Start at the rate for the phone's heat now. Until 25 Nov 2026 the camera always
+            // started at 240 and slowed only when the heat next changed: at the range, Film opened
+            // again on a hot phone filmed at 240 and the phone dropped up to 60% of the frames, so
+            // replays jumped through the downswing and looked fast (item 2, film log of 25 Nov).
+            let heat = ThermalAdaptationService.ThermalTier(from: ProcessInfo.processInfo.thermalState)
+            if heat != .nominal {
+                FilmLog.note("the camera starts at \(Int(heat.recommendedFrameRate)) frames a second: the phone's heat is at \(ProcessInfo.processInfo.thermalState.rawValue) of 3")
+                await applyHeat(heat, frameRate: heat.recommendedFrameRate)
+            }
 
             // Enable auto-detection if trigger mode is autoDetect (default)
             // Note: didSet doesn't fire for initial property values, so we must enable manually
@@ -831,15 +863,29 @@ final class CaptureViewModel: AutoDetectionDelegate {
             AppLog.processing.info("========== STARTING ML PROCESSING ==========")
             AppLog.processing.info("Video URL for processing: \(swing.videoURL, privacy: .public)")
 
-            // Track background task ID on MainActor to avoid capture-by-value races
-            var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+            // The background time the analysis asks for, and the analysis it stops if iOS ends it
+            let backgroundTime = AnalysisBackgroundTime()
+            let swingID = swing.id
             let analysisTask = Task { [services, modelContext, weak self] in
+                defer { Task { @MainActor in backgroundTime.end() } }
+                // The analysis may wait: for a pause on a warm phone, or for the session's end (a
+                // trial, 28 Nov 2026). While it waits the swing says so, and no background time is
+                // held. Stopped while waiting, the swing is left unfinished, not failed, and is
+                // analysed later (`AnalysisPacing.resumeAbandoned`, or `AnalysisResume` at launch).
+                let mayRun = await AnalysisPacing.shared.waitForTurn(swingID) {
+                    swing.processingStage = AnalysisPacing.waitingStage
+                    try? modelContext.save()
+                }
+                guard mayRun else { return }
+                await MainActor.run {
+                    // Background time from here, as for any analysis: iOS's end of it stops this one
+                    backgroundTime.begin()
+                    self?.analysesRunning += 1
+                }
                 defer {
                     Task { @MainActor in
-                        if bgTaskID != .invalid {
-                            UIApplication.shared.endBackgroundTask(bgTaskID)
-                            bgTaskID = .invalid
-                        }
+                        self?.analysesRunning -= 1
+                        AnalysisPacing.shared.finished(swingID, tempo: swing.decodedMetrics.map { Double($0.tempoRatio) })
                     }
                 }
                 let startTime = Date()
@@ -903,16 +949,7 @@ final class CaptureViewModel: AutoDetectionDelegate {
                 }
             }
 
-            // Register background task AFTER creating the analysis Task,
-            // so the expiration handler can cancel it
-            bgTaskID = UIApplication.shared.beginBackgroundTask {
-                // OS is revoking background time — cancel analysis gracefully
-                analysisTask.cancel()
-                if bgTaskID != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTaskID)
-                    bgTaskID = .invalid
-                }
-            }
+            backgroundTime.task = analysisTask
         } catch {
             self.error = "Failed to process video: \(error.localizedDescription)"
         }
@@ -933,5 +970,32 @@ final class CaptureViewModel: AutoDetectionDelegate {
                 self.error = "Failed to save swing data"
             }
         }
+    }
+}
+
+// MARK: - AnalysisBackgroundTime
+
+/// The background time one swing's analysis holds, from when it may run (not while it waits for a
+/// pause or the session's end) to its end. If iOS ends it first, the analysis is cancelled.
+@MainActor
+final class AnalysisBackgroundTime {
+    var task: Task<Void, Never>?
+    private var id: UIBackgroundTaskIdentifier = .invalid
+
+    func begin() {
+        guard id == .invalid else { return }
+        id = UIApplication.shared.beginBackgroundTask { [weak self] in
+            // iOS is taking the time back: stop the analysis gracefully
+            MainActor.assumeIsolated {
+                self?.task?.cancel()
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }

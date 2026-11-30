@@ -8,6 +8,8 @@
 // high frame rates, and what exposure the camera actually used during a swing.
 // Clips and their settings are written to Documents/CaptureProbe for analysis on the Mac.
 
+// A developer tool, opened only from Settings › Developer in debug builds: left out of release builds.
+#if DEBUG
 import AVFoundation
 import Foundation
 import UIKit
@@ -509,3 +511,4 @@ enum CaptureProbeError: LocalizedError {
         }
     }
 }
+#endif

@@ -184,6 +184,37 @@ final class FlushedGolfUITests: XCTestCase {
         XCTAssertTrue(swings.navigationBar.waitForExistence(timeout: 5))
     }
 
+    /// Eco Mode is a visible switch in Settings, off by default, with its line under it (the
+    /// owner, 29 Nov 2026), and the filming trials are not in the App Store build's Settings
+    func testEcoModeIsInSettingsAndOffByDefault() {
+        let swings = SwingsPage(app: app)
+        XCTAssertTrue(swings.settingsButton.waitForExistence(timeout: 10))
+        swings.settingsButton.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let eco = app.switches["settings.ecoMode"]
+        var swipes = 0
+        while !eco.isHittable, swipes < 4 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(eco.waitForExistence(timeout: 5))
+        XCTAssertEqual(eco.value as? String, "0", "off by default")
+        XCTAssertTrue(
+            app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Keeps your phone cooler in the sun'")).firstMatch.exists,
+            "its line says what it does"
+        )
+        XCTAssertFalse(app.staticTexts["Filming Trials"].exists)
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("settings-eco-mode.png"))
+        }
+        eco.switches.firstMatch.tap()
+        XCTAssertEqual(eco.value as? String, "1", "it turns on")
+        eco.switches.firstMatch.tap()
+        XCTAssertEqual(eco.value as? String, "0", "and off again")
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        XCTAssertTrue(swings.navigationBar.waitForExistence(timeout: 5))
+    }
+
     func testTabButtonsHaveLabels() {
         let tabBar = TabBarPage(app: app)
         XCTAssertTrue(tabBar.waitForTabBar())
@@ -790,6 +821,116 @@ final class NewReviewScreenUITests: XCTestCase {
     }
 }
 
+// MARK: - ReviewZoomAndSwipeUITests
+
+/// Pinch to zoom, drawing while zoomed, and a sideways swipe to the next swing (users' feedback,
+/// 28 Nov 2026; Docs/USER_FEEDBACK_PLAN_2026-11-28.md, items 1 and 5). Nothing is kept: the line
+/// drawn is undone. Skipped with fewer than two swings in the library.
+final class ReviewZoomAndSwipeUITests: XCTestCase {
+    /// Which swing is on show: the video's label names it ("Swing video, Swing 3 · Today 18:39")
+    private func shownSwing(_ app: XCUIApplication) -> String? {
+        let video = app.buttons["review.video"]
+        return video.waitForExistence(timeout: 30) ? video.label : nil
+    }
+
+    /// With `UX_TOUR_DIR` set, a screenshot of each step, for checking the layout on other phones
+    private func snapshot(_ name: String) {
+        guard let folder = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] else { return }
+        Thread.sleep(forTimeInterval: 1)
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent(name + ".png"))
+    }
+
+    func testPinchDrawWhileZoomedAndSwipeToTheNextSwing() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+
+        guard let tile = LibraryTiles.first(app, timeout: 5) else {
+            throw XCTSkip("Needs two swings in the library")
+        }
+        LibraryTiles.tap(tile, in: app)
+        let video = app.buttons["review.video"]
+        XCTAssertTrue(app.buttons["review.play"].waitForExistence(timeout: 600))
+        if app.buttons["Pause"].exists { app.buttons["review.play"].tap() }
+        snapshot("review_paused")
+
+        // Pinch: the zoom shows as on the Camera app
+        let zoom = app.buttons["review.zoom"]
+        XCTAssertFalse(zoom.exists, "no zoom label at 1×")
+        video.pinch(withScale: 2.5, velocity: 1)
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5), "a pinch zooms the video")
+        snapshot("review_zoomed")
+
+        // Drawing while zoomed: the canvas has the touch, and the zoom stays
+        app.buttons["review.tool.draw"].tap()
+        XCTAssertTrue(app.buttons["draw.tool.angle"].waitForExistence(timeout: 5))
+        let undo = app.buttons["Undo"]
+        XCTAssertFalse(undo.isEnabled, "nothing drawn yet")
+        let from = video.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.3))
+        from.press(forDuration: 0.1, thenDragTo: video.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.6)))
+        XCTAssertTrue(undo.waitForEnabled(timeout: 5), "a line drawn while zoomed: the drag went to the canvas, not to a pan")
+        undo.tap()
+        snapshot("review_drawn_zoomed")
+        app.buttons["draw.done"].tap()
+        snapshot("review_after_drawing")
+        XCTAssertTrue(zoom.waitForExistence(timeout: 5), "the zoom is kept after drawing")
+
+        // Back to 1×, then a swipe to the left opens the next swing down the list
+        zoom.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: zoom)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "the label takes the video back to 1×")
+        let before = try XCTUnwrap(shownSwing(app))
+        // A deliberate sideways drag across the middle of the picture, clear of the tools at the
+        // right. The swing opened may be the last in the list, where a swipe to the left only
+        // bumps: then a swipe to the right, which must open the one above it.
+        // Faint arrows say a swipe opens another swing, shown for 3 s on the swing it opens
+        // (29 Nov 2026): looked for at once, before anything slower
+        let hint = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'review.swipeHint.'")).firstMatch
+        var hintSeen = false
+        func drag(from: CGFloat, to: CGFloat) {
+            video.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: video.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.47)), withVelocity: 600, thenHoldForDuration: 0)
+            if !hintSeen, hint.waitForExistence(timeout: 1.5) {
+                hintSeen = true
+                if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+                    try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("review-swipe-hint.png"))
+                }
+            }
+            sleep(2)
+        }
+        drag(from: 0.6, to: 0.1)
+        if shownSwing(app) == before { drag(from: 0.3, to: 0.85) }
+        snapshot("review_just_swiped")
+        guard app.buttons["review.back"].waitForExistence(timeout: 10) else {
+            return XCTFail("the review is still on screen after the swipe")
+        }
+        let after = try XCTUnwrap(shownSwing(app))
+        XCTAssertNotEqual(before, after, "the swipe opened another swing")
+        // At least one side has a swing to go to, since one was just swiped from
+        XCTAssertTrue(hintSeen, "an arrow shows where a swipe leads")
+        let hintGone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: hint)
+        XCTAssertEqual(XCTWaiter().wait(for: [hintGone], timeout: 6), .completed, "and goes after a few seconds")
+        snapshot("review_swiped")
+
+        // Back still returns to Swings at once
+        app.buttons["review.back"].tap()
+        snapshot("review_back")
+        // On an iPhone Duo's outer screen the tabs are a column at the side and Swings has no bar
+        XCTAssertTrue(
+            LibraryTiles.homeIsBack(app, timeout: 5) || app.staticTexts["Swings"].waitForExistence(timeout: 5),
+            "back on Swings after one tap"
+        )
+    }
+}
+
+private extension XCUIElement {
+    func waitForEnabled(timeout: TimeInterval) -> Bool {
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
+        return XCTWaiter().wait(for: [enabled], timeout: timeout) == .completed
+    }
+}
+
 // MARK: - NoSwingReviewUITests
 
 /// A clip in which no swing was found still opens: the whole clip plays, the sheet is up and says
@@ -1007,6 +1148,17 @@ final class FirstOpenUITests: XCTestCase {
         shot("1_welcome")
         getStarted.tap()
 
+        // The tour: six pages, Next through them, Continue on the last (25 Nov 2026)
+        let next = app.buttons["welcome.tourNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5), "the tour follows Welcome")
+        XCTAssertTrue(app.buttons["welcome.tourSkip"].exists)
+        XCTAssertTrue(app.staticTexts["Film Hands-Free"].exists)
+        shot("1b_tour")
+        for _ in 0 ..< 5 { next.tap() }
+        XCTAssertTrue(app.staticTexts["Save, Compare and Share"].waitForExistence(timeout: 3))
+        XCTAssertEqual(next.label, "Continue")
+        next.tap()
+
         // Which way: two choices, one chosen, and it can be changed
         let right = app.buttons["welcome.hand.right"]
         let left = app.buttons["welcome.hand.left"]
@@ -1134,6 +1286,9 @@ final class PolishTourUITests: XCTestCase {
         guard app.buttons["welcome.getStarted"].waitForExistence(timeout: 20) else { return }
         look(app, "01_welcome")
         app.buttons["welcome.getStarted"].tap()
+        _ = app.buttons["welcome.tourNext"].waitForExistence(timeout: 5)
+        look(app, "02_tour")
+        app.buttons["welcome.tourSkip"].tap()
         _ = app.buttons["welcome.continue"].waitForExistence(timeout: 5)
         look(app, "02_hand")
     }
@@ -1331,7 +1486,9 @@ final class LongRecordingImportUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 5)
             waited += 5
         }
-        if hide.exists { hide.tap() }
+        // The waiting screen closes itself when the import ends; tap Hide only if it stays
+        // (it closed between `exists` and the tap on 29 Nov 2026 and failed the test)
+        if hide.exists, !hide.waitForNonExistence(timeout: 15) { hide.tap() }
         XCTAssertTrue(LibraryTiles.homeIsBack(app, timeout: 30))
         Thread.sleep(forTimeInterval: 2)
         shot("3_swings")
@@ -1341,13 +1498,15 @@ final class LongRecordingImportUITests: XCTestCase {
         // Leave the library without them (and without any an earlier, failed run left behind)
         app.buttons["library.select"].tap()
         var picked: Set<String> = []
-        for _ in 0 ..< 10 where picked.count < after {
+        // Down the list and back up: a row under the floating tab bar can't be tapped on the way
+        // down (on 25 Nov 2026 the rows' new text moved one there, and it was missed)
+        for step in 0 ..< 20 where picked.count < after {
             for row in LibraryTiles.all(app) where row.isHittable && row.label.contains(", Irons, 17:2") && row.label.contains("not selected") {
                 let name = row.label.replacingOccurrences(of: ", not selected", with: "")
                 row.tap()
                 picked.insert(name)
             }
-            if picked.count < after { app.swipeUp() }
+            if picked.count < after { step < 10 ? app.swipeUp() : app.swipeDown() }
         }
         XCTAssertEqual(picked.count, after, "the imported swings were found to remove")
         app.buttons["library.deleteSelected"].tap()
@@ -1387,6 +1546,14 @@ final class FilmUITests: XCTestCase {
         }
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting", "--fake-camera", "--film-from", clip.path, "--film-speed", "0.25", "--film-looks", looks.path]
+        // `FG_ECO_MODE=1` (TEST_RUNNER_ in the environment) films with Eco Mode on (29 Nov 2026),
+        // which holds every analysis until the session ends; without it Eco Mode is off.
+        // `FG_ANALYSIS_TIMING` sets a development build's own timing over it.
+        let eco = ProcessInfo.processInfo.environment["FG_ECO_MODE"] == "1"
+        app.launchArguments += ["-eco_mode", eco ? "YES" : "NO"]
+        let override = ProcessInfo.processInfo.environment["FG_ANALYSIS_TIMING"]
+        if let override { app.launchArguments += ["-trial_analysis_timing", override] }
+        let timing = override ?? (eco ? "afterSession" : "straightAway")
         app.launch()
 
         let film = app.tabBars.buttons["Film"]
@@ -1416,6 +1583,13 @@ final class FilmUITests: XCTestCase {
         end.tap()
         XCTAssertTrue(app.alerts["End the Session?"].waitForExistence(timeout: 5))
         app.alerts.buttons["End Session"].tap()
+        if timing == "afterSession" {
+            // Held back until now: the filming screen shows the batch being analysed
+            XCTAssertTrue(
+                app.descendants(matching: .any)["practice.analysisQueue"].waitForExistence(timeout: 10),
+                "after the session the held-back swing is analysed, with its progress shown"
+            )
+        }
 
         // In the library the new swing is the first row, and says how it was called
         let close = app.buttons["Close camera"]
@@ -1432,12 +1606,14 @@ final class FilmUITests: XCTestCase {
         // is not asked here: the simulator can't see the body, so its analysis is not the phone's.
         // On the Mac the analysis finds all 18 range swings in the recorder's files.)
         var waited = 0
-        while LibraryTiles.own(app).firstMatch.label.contains("analysing"), waited < 240 {
+        // Held back ("waiting to be analysed", 28 Nov 2026) or analysing: wait for it to end
+        func busy(_ label: String) -> Bool { label.contains("analysing") || label.contains("waiting to be analysed") }
+        while busy(LibraryTiles.own(app).firstMatch.label), waited < 240 {
             Thread.sleep(forTimeInterval: 2)
             waited += 2
         }
         let analysed = LibraryTiles.own(app).firstMatch
-        XCTAssertFalse(analysed.label.contains("analysing"), "the analysis finished")
+        XCTAssertFalse(busy(analysed.label), "the analysis finished")
         XCTContext.runActivity(named: "The filmed swing's row: \(analysed.label)") { _ in }
 
         // Leave the library as it was
@@ -1719,5 +1895,38 @@ final class HomeUITests: XCTestCase {
 
         app.buttons["library.select"].tap()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 5), "Done brings the tab bar back")
+    }
+}
+
+
+// MARK: - LibraryScrollUITests
+
+/// Not run by default. With `FG_SCROLL_CHECK=1` (TEST_RUNNER_ in the environment) and a library of
+/// about sixty swings on the simulator (made for the check and taken away after, never in git), it
+/// scrolls Swings and measures the scroll's hitches and the app's memory: the address pictures
+/// of 29 Nov 2026 are up to 400 points tall, about 360 KB each decoded.
+final class LibraryScrollUITests: XCTestCase {
+    func testScrollingASixtySwingLibrary() throws {
+        guard ProcessInfo.processInfo.environment["FG_SCROLL_CHECK"] == "1" else {
+            throw XCTSkip("FG_SCROLL_CHECK not set: needs a sixty-swing library on the simulator")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Film"].waitForExistence(timeout: 15))
+        // Every tile's preview and address picture made first, by scrolling through once
+        for _ in 0 ..< 12 { app.swipeUp(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 20)
+        for _ in 0 ..< 12 { app.swipeDown(velocity: .fast) }
+        Thread.sleep(forTimeInterval: 5)
+
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+        measure(metrics: [XCTOSSignpostMetric.scrollDecelerationMetric, XCTMemoryMetric(application: app)], options: options) {
+            app.swipeUp(velocity: .fast)
+            app.swipeUp(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+            app.swipeDown(velocity: .fast)
+        }
     }
 }

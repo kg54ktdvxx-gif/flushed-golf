@@ -244,6 +244,10 @@ final class ExportAuditTests: XCTestCase {
         )
         var config = SwingExportService.ExportConfig.default
         config.quality = .medium
+        // `EXPORT_AUDIT_PLANE=1`: with the plane lines from behind, as the review shows them
+        config.includePlaneLines = environment["EXPORT_AUDIT_PLANE"] == "1"
+        let started = Date.now
+        defer { print("EXPORT_AUDIT_SECONDS \(String(format: "%.2f", Date.now.timeIntervalSince(started)))") }
         let exported = try await SwingExportService().exportVideo(
             sourceURL: URL(fileURLWithPath: video), analysisResult: result, config: config
         )
@@ -339,7 +343,7 @@ final class DrawnPathAuditTests: XCTestCase {
             from: detections, takeawayFrame: swing.takeaway.frameIndex, impactFrame: swing.impact.frameIndex, fps: fps
         )
         guard let observed = SwingPreview.observations(
-            swing: swing, frames: frames, trail: trail.map { ($0.frameIndex, $0.point, $0.afterGap) }, view: result.cameraView,
+            swing: swing, frames: frames, trail: trail.map { ($0.frameIndex, $0.point, $0.afterGap, $0.isInterpolated ? nil : $0.source.isSeen) }, view: result.cameraView,
             fps: fps, aspect: aspect, isLeftHanded: leftHanded, leaving: leaving
         ) else { return lines.joined(separator: "\n") }
         lines += SwingCoaching.facts(observed).map { "  measured: \($0)" }

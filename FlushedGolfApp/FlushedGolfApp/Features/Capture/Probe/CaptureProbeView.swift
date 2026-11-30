@@ -8,6 +8,8 @@
 // The range sequence at the top runs the fixed clip list hands-free: one tap, then the phone
 // speaks each step, counts down, records 10 s and moves on. See CaptureProbeRangeSequence.swift.
 
+// A developer tool, opened only from Settings › Developer in debug builds: left out of release builds.
+#if DEBUG
 import AVFoundation
 import SwiftUI
 
@@ -495,3 +497,4 @@ private struct CaptureProbePreview: UIViewRepresentable {
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 }
+#endif

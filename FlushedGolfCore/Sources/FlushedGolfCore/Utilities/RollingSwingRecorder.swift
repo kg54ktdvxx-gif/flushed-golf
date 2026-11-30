@@ -85,6 +85,8 @@ public final class RollingSwingRecorder: @unchecked Sendable {
         public var soundBuffersWritten = 0
         /// Sound left out of a file because it was stamped later than the file's last picture
         public var soundBuffersLeftOut = 0
+        /// Sound buffers written with part or all of them silenced: the app was speaking (`AppSoundQuiet`)
+        public var soundBuffersSilenced = 0
         public var keptFrames = 0
         public var keptSeconds: Double = 0
         public var codec = "none"
@@ -103,6 +105,7 @@ public final class RollingSwingRecorder: @unchecked Sendable {
             "recorder: codec \(codec), submitted \(framesSubmitted), encoded \(framesEncoded), left out \(framesDropped), failures \(encodeFailures), "
                 + "kept \(keptFrames) frames (\(String(format: "%.2f", keptSeconds)) s), written \(framesWritten) frames, \(soundBuffersWritten) sound buffers"
                 + (soundBuffersLeftOut > 0 ? " (\(soundBuffersLeftOut) more left out: stamped after the last picture)" : "")
+                + (soundBuffersSilenced > 0 ? " (\(soundBuffersSilenced) silenced where the app spoke)" : "")
                 + "; the last file: \(fileFrames) frames, "
                 + (fileFramesMissing > 0
                     ? "\(fileFramesMissing) MISSING (the longest hole \(String(format: "%.3f", fileLongestGap)) s)"
@@ -149,6 +152,8 @@ public final class RollingSwingRecorder: @unchecked Sendable {
     private var waitingVideo: [CMSampleBuffer] = []
     private var waitingSound: [CMSampleBuffer] = []
     private var statistics = Statistics()
+    /// When the app's own sound was playing, and where the strike is kept anyway
+    private var soundQuiet = AppSoundQuiet()
     /// A pass over what is waiting has been asked for and has not ended
     private var isWritingAskedFor = false
     /// Counts the files, so what a pass took for one is never put back for the next
@@ -283,7 +288,8 @@ public final class RollingSwingRecorder: @unchecked Sendable {
         let rate = frameRate > 0 ? frameRate : 240
         let pixels = Double(size.width) * Double(size.height)
         // Scale the reference (1080p, 240 fps) by the picture's size, and by the square root of
-        // the rate: slower video needs more bits per frame, because more changes between frames
+        // the rate: slower video needs more bits per frame, because more changes between frames.
+        // Never lowered for heat (the owner, 29 Nov 2026: "I never want to reduce what we capture").
         let scale = (pixels / (1920 * 1080)) * (rate / 240).squareRoot()
         let bitRate = max(2_000_000, Int(Double(configuration.referenceBitRate) * scale))
 
@@ -415,6 +421,38 @@ public final class RollingSwingRecorder: @unchecked Sendable {
                 askForWriting()
             }
         }
+    }
+
+    // MARK: The app's own sound
+
+    /// The app made a sound from `start` to `end` (camera time, seconds, already padded for the
+    /// speaker's delay and the room): silence the microphone there in any file written from now
+    /// on. Cheap, and never waits for the file.
+    public func keepSoundQuiet(from start: Double, to end: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        soundQuiet.keepQuiet(from: start, to: end)
+    }
+
+    /// When the app's own sound is kept out of the files, and where the strike is kept
+    public var currentSoundQuiet: AppSoundQuiet {
+        lock.lock()
+        defer { lock.unlock() }
+        return soundQuiet
+    }
+
+    /// The sound that began at `start` (as given to `keepSoundQuiet`) ended at `end`
+    public func endSoundQuiet(startedAt start: Double, at end: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        soundQuiet.endQuiet(startedAt: start, at: end)
+    }
+
+    /// Keep the sound from `start` to `end` even if the app was speaking: the strike
+    public func keepSound(from start: Double, to end: Double) {
+        lock.lock()
+        defer { lock.unlock() }
+        soundQuiet.keepSound(from: start, to: end)
     }
 
     // MARK: Start and stop
@@ -625,6 +663,8 @@ extension RollingSwingRecorder {
         let sound: [CMSampleBuffer]
         let videoInput: AVAssetWriterInput
         let soundInput: AVAssetWriterInput?
+        /// When the app's own sound was playing, as the pass began
+        let quiet: AppSoundQuiet
         let fileStart: CMTime
         let isFinishing: Bool
         /// Sound is held back until the picture has reached it. The newest picture as the pass
@@ -647,6 +687,7 @@ extension RollingSwingRecorder {
         var longestGap: Double = 0
         var soundWritten = 0
         var soundLeftOut = 0
+        var soundSilenced = 0
         /// The writer would take no more for now, or the next sound must wait for its picture
         var mustWait = false
         var lastWritten: CMTime
@@ -695,7 +736,7 @@ extension RollingSwingRecorder {
         }
         let batch = Batch(
             file: fileNumber, video: waitingVideo, sound: waitingSound, videoInput: videoInput, soundInput: soundInput,
-            fileStart: fileStart, isFinishing: phase == .finishing, lastPicture: phase == .finishing ? fileEnd : lastSubmitted,
+            quiet: soundQuiet, fileStart: fileStart, isFinishing: phase == .finishing, lastPicture: phase == .finishing ? fileEnd : lastSubmitted,
             frameRate: saidFrameRate, lastWritten: lastWritten
         )
         waitingVideo = []
@@ -781,7 +822,22 @@ extension RollingSwingRecorder {
             outcome.mustWait = true
             return
         }
-        if soundInput.append(sample) { outcome.soundWritten += 1 }
+        // The app's own voice is silenced, sample by sample, and the buffer keeps its length and
+        // time. One that can't be copied is left out rather than written with the voice in it.
+        var toWrite = sample
+        let rate = CMSampleBufferGetFormatDescription(sample)
+            .flatMap { CMAudioFormatDescriptionGetStreamBasicDescription($0)?.pointee.mSampleRate } ?? 0
+        let ranges = batch.quiet.silencedSamples(start: stamp.seconds, count: CMSampleBufferGetNumSamples(sample), rate: rate)
+        if !ranges.isEmpty {
+            guard let silenced = AppSoundQuiet.silenced(sample, ranges: ranges) else {
+                outcome.soundLeftOut += 1
+                outcome.soundDone += 1
+                return
+            }
+            toWrite = silenced
+            outcome.soundSilenced += 1
+        }
+        if soundInput.append(toWrite) { outcome.soundWritten += 1 }
         outcome.soundDone += 1
     }
 
@@ -794,6 +850,7 @@ extension RollingSwingRecorder {
         statistics.framesWritten += outcome.framesWritten
         statistics.soundBuffersWritten += outcome.soundWritten
         statistics.soundBuffersLeftOut += outcome.soundLeftOut
+        statistics.soundBuffersSilenced += outcome.soundSilenced
         // Still the same file (a pass outlasts its file only when the file could not be started)
         let isSameFile = fileNumber == batch.file && (phase == .writing || phase == .finishing)
         if isSameFile {

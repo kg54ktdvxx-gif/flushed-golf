@@ -10,6 +10,7 @@
 
 import AVFoundation
 import FlushedGolfCore
+import SwiftData
 import SwiftUI
 
 // MARK: - ReviewRest
@@ -164,10 +165,14 @@ struct ReviewFindingsContent: View {
     let isOpen: Bool
     /// What the golfer said of the swing before seeing it ("good" or "not"); nil when not asked
     var feelCall: String?
+    /// The swing itself: its frame rate, and the golfer's other swings to set it against
+    var swing: RecordedSwing?
     let onOpenTempoTrainer: () -> Void
 
     @State private var note: CoachingNote?
+    @State private var againstOwn: TempoAgainstOwn?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.modelContext) private var modelContext
 
     /// At the accessibility text sizes things go one under another instead of side by side
     private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -176,7 +181,7 @@ struct ReviewFindingsContent: View {
     private var written: CoachingNote { SwingCoaching.written(for: observations) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Design.Space.gap) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("What This Swing Showed")
                 .font(.title2.bold())
                 .foregroundStyle(Design.Palette.text)
@@ -192,29 +197,127 @@ struct ReviewFindingsContent: View {
                     .accessibilityIdentifier("review.findings.call")
             }
 
-            if let tempo = observations.tempo {
-                tempoCard(tempo)
-            }
-            measured
-
-            Text(written.focus == .keep ? "Keep" : written.focus == .clubLeftPicture ? "Filming" : "Work On")
+            // The verdict first, then the measurements it came from (the owner, 24 Nov 2026)
+            Text(written.focus == .keep ? "Verdict" : written.focus == .clubLeftPicture ? "Filming" : "Work On")
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Design.Palette.text)
-                .padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
             workCard
 
-            Text((note ?? written).source == .onDeviceModel
-                ? "The cause is written for this swing by Apple Intelligence on this iPhone, from the measurements above. The swing thought and drills are the app's own."
-                : "The app's own advice for what was measured.")
-                .font(.footnote)
-                .foregroundStyle(Design.Palette.secondText)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("Measured")
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Design.Palette.text)
+                .padding(.top, Design.Space.gap)
+                .accessibilityAddTraits(.isHeader)
+            if let tempo = observations.tempo {
+                tempoCard(tempo)
+            }
+            if let againstOwn, againstOwn.sentence != nil || againstOwn.place != nil {
+                ownCard(againstOwn)
+            }
+            measured
+            if let seen = seenLine {
+                Text(seen)
+                    .font(.footnote)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("review.findings.seen")
+            }
+
+            Label {
+                Text((note ?? written).source == .onDeviceModel
+                    ? "The cause is written for this swing by Apple Intelligence on this iPhone, from the measurements above. The swing thought and drills are the app's own."
+                    : "The app's own advice for what was measured.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(symbol: (note ?? written).source == .onDeviceModel ? .writtenByModel : .writtenByApp)
+            }
+            .font(.footnote)
+            .foregroundStyle(Design.Palette.secondText)
+            .padding(.horizontal, 4)
         }
         .task(id: isOpen) {
             guard isOpen, note == nil else { return }
             note = await ObservationCoach.coach(observations)
         }
+        .task(id: swing?.id) { againstOwn = makeAgainstOwn() }
+    }
+
+    // MARK: Against your own
+
+    /// This swing's tempo set against the golfer's own swings, read from the library
+    private func makeAgainstOwn() -> TempoAgainstOwn? {
+        guard let swing, let tempo = observations.tempo else { return nil }
+        let this = TempoAgainstOwn.Sample(
+            id: swing.id, recordedAt: swing.recordedAt, ratio: tempo.ratio, backswing: tempo.backswing, downswing: tempo.downswing
+        )
+        let since = swing.recordedAt.addingTimeInterval(-TempoAgainstOwn.window)
+        let end = swing.recordedAt.addingTimeInterval(24 * 60 * 60)
+        let descriptor = FetchDescriptor<RecordedSwing>(predicate: #Predicate { $0.recordedAt >= since && $0.recordedAt <= end })
+        let others = ((try? modelContext.fetch(descriptor)) ?? []).compactMap(TempoAgainstOwn.Sample.init)
+        return TempoAgainstOwn.make(this: this, others: others)
+    }
+
+    /// The frame rate and how much of the way down the club head was seen, in one line
+    private var seenLine: String? {
+        var parts: [String] = []
+        if let rate = swing?.frameRate, rate > 0 { parts.append("Filmed at \(Self.nominalRate(rate)) fps") }
+        if let seen = observations.downswingSeen {
+            parts.append("club head seen on \(Int((seen * 100).rounded()))% of the way down")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// A clip's measured rate as the camera's setting: 237 is 240 (the average frame time runs a
+    /// little long); a rate far from every setting is given as measured
+    static func nominalRate(_ rate: Double) -> Int {
+        let settings: [Double] = [24, 25, 30, 60, 120, 240]
+        if let near = settings.min(by: { abs($0 - rate) < abs($1 - rate) }), abs(near - rate) <= near * 0.05 { return Int(near) }
+        return Int(rate.rounded())
+    }
+
+    /// The sentence against the golfer's usual, and today's swings with this one marked
+    private func ownCard(_ own: TempoAgainstOwn) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let sentence = own.sentence {
+                Text(sentence)
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.text.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let cue = own.cue {
+                Text(cue)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Design.Palette.accent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("review.findings.ownCue")
+            }
+            if own.today.count >= 2 {
+                // Each of today's swings by its tempo; this one in the accent
+                let ratios = own.today.map(\.ratio)
+                let low = (ratios.min() ?? 1) - 0.5, high = (ratios.max() ?? 4) + 0.2
+                HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(own.today, id: \.id) { sample in
+                        Capsule()
+                            .fill(sample.id == own.this.id ? Design.Palette.accent : Design.Palette.secondText.opacity(0.45))
+                            .frame(maxWidth: 10)
+                            .frame(height: max(4, 36 * (sample.ratio - low) / max(high - low, 0.1)))
+                    }
+                }
+                .frame(height: 36, alignment: .bottom)
+                .accessibilityHidden(true)
+                if let place = own.place {
+                    Text(place + " · bars are each swing's tempo")
+                        .font(.footnote)
+                        .foregroundStyle(Design.Palette.secondText)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .designCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("review.findings.own")
     }
 
     // MARK: Tempo
@@ -226,7 +329,7 @@ struct ReviewFindingsContent: View {
                 .font(.largeTitle.bold())
                 .monospacedDigit()
                 .foregroundStyle(Design.Palette.text)
-            Text("Tempo · " + tempo.verdict.lowercased())
+            Text("Tempo")
                 .font(.footnote)
                 .foregroundStyle(Design.Palette.secondText)
                 // On its own line at the largest sizes it wraps; forced onto one it made the
@@ -248,6 +351,12 @@ struct ReviewFindingsContent: View {
                     }
                 }
             }
+            // The verdict on a line of its own, in the colour of what it means (24 Nov 2026: the
+            // owner asked for this part to read more easily)
+            Text(tempo.verdict)
+                .font(.headline)
+                .foregroundStyle(tempo.band == .usual ? Design.Palette.accent : Design.Palette.impact)
+                .padding(.top, 4)
             Text("Tour players average about 3:1.")
                 .font(.subheadline)
                 .foregroundStyle(Design.Palette.secondText)
@@ -263,7 +372,7 @@ struct ReviewFindingsContent: View {
     private func bar(_ label: String, share: CGFloat, seconds: TimeInterval, color: Color) -> some View {
         GridRow {
             Text(label)
-                .font(.footnote)
+                .font(.subheadline)
                 .foregroundStyle(Design.Palette.secondText)
             GeometryReader { geo in
                 Capsule()
@@ -272,7 +381,7 @@ struct ReviewFindingsContent: View {
             }
             .frame(height: 10)
             Text(String(format: "%.2f s", seconds))
-                .font(.footnote)
+                .font(.subheadline)
                 .monospacedDigit()
                 .foregroundStyle(Design.Palette.text)
                 .gridColumnAlignment(.trailing)
@@ -326,10 +435,25 @@ struct ReviewFindingsContent: View {
                     }
                 }
                 ForEach(notes, id: \.self) { missing in
-                    Text(missing)
-                        .font(.footnote)
-                        .foregroundStyle(Design.Palette.secondText)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // What happened, then what to do about it (its last sentence) a step quieter
+                    let parts = ImportCards.parts(of: missing)
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(parts.main)
+                                .font(.subheadline)
+                                .foregroundStyle(Design.Palette.text.opacity(0.9))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let tip = parts.tip {
+                                Text(tip)
+                                    .font(.footnote)
+                                    .foregroundStyle(Design.Palette.secondText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    } icon: {
+                        Image(symbol: .info)
+                            .foregroundStyle(Design.Palette.secondText)
+                    }
                 }
             }
             .designCard()
@@ -353,8 +477,8 @@ struct ReviewFindingsContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                     if note != nil || !isOpen {
                         Text(shown.cause)
-                            .font(.subheadline)
-                            .foregroundStyle(Design.Palette.secondText)
+                            .font(.body)
+                            .foregroundStyle(Design.Palette.text.opacity(0.85))
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
                         HStack(spacing: 8) {
@@ -420,5 +544,110 @@ struct ReviewFindingsContent: View {
         }
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - TempoAgainstOwn
+
+
+/// This swing's tempo against the golfer's own: what makes the card about this swing (the owner,
+/// 25 Nov 2026: "the analysis card appears to provide similar information across multiple
+/// videos"). The tempo and its two times are measured on every swing found, and they differ
+/// from swing to swing; the checks from behind are now made only where the club head was seen.
+struct TempoAgainstOwn: Equatable {
+    /// One swing's tempo: the ratio and its backswing and downswing times
+    struct Sample: Equatable {
+        let id: UUID
+        let recordedAt: Date
+        let ratio: Double
+        let backswing: TimeInterval
+        let downswing: TimeInterval
+    }
+
+    /// The golfer's usual: the middle of their swings over the last `window`
+    struct Usual: Equatable {
+        let ratio: Double
+        let backswing: TimeInterval
+        let downswing: TimeInterval
+        let count: Int
+    }
+
+    let this: Sample
+    /// Fewer than `minimumForUsual` earlier swings: nil
+    let usual: Usual?
+    /// The swings of this swing's day, this one among them, in the order they were made
+    let today: [Sample]
+
+    /// How far back "usual" looks
+    static let window: TimeInterval = 30 * 24 * 60 * 60
+    /// Fewer swings than this say nothing of a usual
+    static let minimumForUsual = 5
+    /// Times closer than this are "the same": the swing is timed to about a frame or two
+    static let sameWithin: TimeInterval = 0.03
+
+    static func make(this: Sample, others: [Sample], calendar: Calendar = .current) -> TempoAgainstOwn {
+        let earlier = others.filter {
+            $0.id != this.id && $0.recordedAt <= this.recordedAt && this.recordedAt.timeIntervalSince($0.recordedAt) <= window
+        }
+        let usual: Usual? = earlier.count >= minimumForUsual ? Usual(
+            ratio: median(earlier.map(\.ratio)),
+            backswing: median(earlier.map(\.backswing)),
+            downswing: median(earlier.map(\.downswing)),
+            count: earlier.count
+        ) : nil
+        let today = (others.filter { $0.id != this.id && calendar.isDate($0.recordedAt, inSameDayAs: this.recordedAt) } + [this])
+            .sorted { $0.recordedAt < $1.recordedAt }
+        return TempoAgainstOwn(this: this, usual: usual, today: today)
+    }
+
+    /// "Against your usual 2½:1 (24 swings, last 30 days): 0.06 s quicker back, the same coming down."
+    var sentence: String? {
+        guard let usual else { return nil }
+        func change(_ now: TimeInterval, _ then: TimeInterval, _ part: String) -> String {
+            let difference = now - then
+            if abs(difference) < Self.sameWithin { return "the same \(part)" }
+            return String(format: "%.2f s %@ %@", abs(difference), difference < 0 ? "quicker" : "slower", part)
+        }
+        return "Against your usual \(SwingText.tempo(usual.ratio)) (\(usual.count) swings, last 30 days): "
+            + change(this.backswing, usual.backswing, "back") + ", "
+            + change(this.downswing, usual.downswing, "coming down") + "."
+    }
+
+    /// This swing's tempo is off the golfer's own by this much or more: half a point, the
+    /// figure's own step
+    static let offOwn = 0.5
+
+    /// A tip when this swing's tempo is well off the golfer's own; nil when it is near it or there
+    /// is no usual yet. The verdict above keeps to the measured rules, as on the Swings list.
+    var cue: String? {
+        guard let usual, abs(this.ratio - usual.ratio) >= Self.offOwn else { return nil }
+        return this.ratio < usual.ratio
+            ? "A quicker backswing than your usual: smooth back, then let it go."
+            : "A slower backswing than your usual: keep it moving to the top."
+    }
+
+    /// "Swing 12 of 61 today"
+    var place: String? {
+        guard today.count >= 2, let index = today.firstIndex(where: { $0.id == this.id }) else { return nil }
+        return "Swing \(index + 1) of \(today.count) today"
+    }
+
+    private static func median(_ values: [Double]) -> Double {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return 0 }
+        let middle = sorted.count / 2
+        return sorted.count.isMultiple(of: 2) ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle]
+    }
+}
+
+extension TempoAgainstOwn.Sample {
+    /// A saved swing's tempo, from its stored measurements; nil when it has none
+    init?(_ swing: RecordedSwing) {
+        guard let metrics = swing.decodedMetrics, metrics.tempoRatio.isFinite, metrics.tempoRatio > 0,
+              metrics.backswingDuration > 0, metrics.downswingDuration > 0 else { return nil }
+        self.init(
+            id: swing.id, recordedAt: swing.recordedAt, ratio: Double(metrics.tempoRatio),
+            backswing: metrics.backswingDuration, downswing: metrics.downswingDuration
+        )
     }
 }

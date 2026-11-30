@@ -172,4 +172,152 @@ final class ReviewLayoutTests: XCTestCase {
         XCTAssertNil(ReviewText.call(nil))
         XCTAssertNil(ReviewText.call("something else"))
     }
+
+    // MARK: Scrubbing (no snap, 28 Nov 2026)
+
+    /// A finger 4 points from a mark lands under the finger, not on the mark: the frames beside a
+    /// mark can be reached by dragging
+    func testScrubbingNearAMarkDoesNotSnapToIt() {
+        let width: CGFloat = 400
+        let impact: CGFloat = 0.6
+        let fraction = ReviewTimeline.scrubFraction(x: width * impact - 4, width: width)
+        XCTAssertEqual(fraction ?? 0, Double((width * impact - 4) / width), accuracy: 1e-9)
+        XCTAssertNotEqual(fraction ?? 0, Double(impact), accuracy: 1e-6)
+    }
+
+    func testScrubbingStaysWithinTheStrip() {
+        XCTAssertEqual(ReviewTimeline.scrubFraction(x: -20, width: 300), 0)
+        XCTAssertEqual(ReviewTimeline.scrubFraction(x: 320, width: 300), 1)
+        XCTAssertNil(ReviewTimeline.scrubFraction(x: 10, width: 0))
+    }
+
+    // MARK: The plane lines' names (28 Nov 2026)
+
+    private let picture = CGRect(x: 0, y: 0, width: 402, height: 715)
+    private let nameSize = CGSize(width: 110, height: 20)
+
+    /// The shaft line runs up and off the top of the picture: its name sits just inside, wholly in
+    /// the picture
+    func testTheShaftNameSitsInsideWhereTheLineLeavesThePicture() throws {
+        let ball = CGPoint(x: 250, y: 600), farEnd = CGPoint(x: -300, y: -500)
+        let box = try XCTUnwrap(AddressShaftLineView.labelBox(size: nameSize, lineFrom: ball, to: farEnd, in: picture))
+        XCTAssertTrue(picture.contains(box), "\(box)")
+        let tip = try XCTUnwrap(AddressShaftLineView.visibleEnd(from: ball, to: farEnd, in: picture, inset: 6))
+        XCTAssertLessThan(hypot(box.midX - tip.x, box.midY - tip.y), 100, "beside the line's visible end")
+    }
+
+    /// The two names never sit on each other, even when the lines end close together
+    func testTheTwoNamesNeverOverlap() {
+        let ball = CGPoint(x: 300, y: 620)
+        for shoulders in [CGPoint(x: 40, y: -150), CGPoint(x: -150, y: 60), CGPoint(x: -190, y: 90)] {
+            let boxes = AddressShaftLineView.labelBoxes(
+                shaftSize: nameSize, shoulderSize: CGSize(width: 80, height: 20), start: ball,
+                shaftEnd: CGPoint(x: -200, y: 100), shoulderEnd: shoulders, in: picture
+            )
+            XCTAssertNotNil(boxes.shaft)
+            if let a = boxes.shaft, let b = boxes.shoulders { XCTAssertFalse(a.intersects(b), "\(a) \(b)") }
+        }
+    }
+
+    /// Where a line ends inside the picture, its name sits just past the end, not on the line
+    func testANameSitsJustPastItsLinesEnd() throws {
+        let ball = CGPoint(x: 280, y: 600), end = CGPoint(x: 200, y: 200)
+        let box = try XCTUnwrap(AddressShaftLineView.labelBox(size: nameSize, lineFrom: ball, to: end, in: picture))
+        XCTAssertLessThan(box.maxY, end.y + 1, "above the line's top end")
+        XCTAssertFalse(box.insetBy(dx: 2, dy: 2).contains(end))
+    }
+
+    /// A left-handed golfer from behind: the lines run up to the right, and the names stay inside
+    func testALeftHandersNamesStayInside() throws {
+        let ball = CGPoint(x: 150, y: 620)
+        for end in [CGPoint(x: 700, y: 50), CGPoint(x: 330, y: -120)] {
+            let box = try XCTUnwrap(AddressShaftLineView.labelBox(size: nameSize, lineFrom: ball, to: end, in: picture))
+            XCTAssertTrue(picture.contains(box), "\(box)")
+        }
+    }
+
+    /// A line too short in the picture to hold its name gets none
+    func testAShortLineGetsNoName() {
+        XCTAssertNil(AddressShaftLineView.labelBox(size: nameSize, lineFrom: CGPoint(x: 200, y: 400), to: CGPoint(x: 230, y: 380), in: picture))
+    }
+
+    // MARK: Zoom (28 Nov 2026)
+
+    private let videoSize = CGSize(width: 402, height: 715)
+
+    func testZoomStaysBetweenOneAndFourTimes() {
+        let big = ReviewZoom.pinched(from: ReviewZoom(), by: 10, anchor: CGPoint(x: 200, y: 300), in: videoSize)
+        XCTAssertEqual(big.scale, ReviewZoom.maxScale)
+        let small = ReviewZoom.pinched(from: big, by: 0.01, anchor: CGPoint(x: 200, y: 300), in: videoSize)
+        XCTAssertEqual(small.scale, 1)
+        XCTAssertEqual(small.offset, .zero)
+    }
+
+    /// The point of the picture between the fingers stays between them
+    func testAPinchKeepsItsPointStill() {
+        let anchor = CGPoint(x: 120, y: 500)
+        let zoom = ReviewZoom.pinched(from: ReviewZoom(), by: 2.5, anchor: anchor, in: videoSize)
+        let rect = zoom.rect(in: videoSize)
+        // The anchor's share of the picture, before and after
+        XCTAssertEqual((anchor.x - rect.minX) / rect.width, anchor.x / videoSize.width, accuracy: 1e-6)
+        XCTAssertEqual((anchor.y - rect.minY) / rect.height, anchor.y / videoSize.height, accuracy: 1e-6)
+    }
+
+    /// Panning never leaves a gap at an edge
+    func testAPanStopsAtTheEdges() {
+        let zoom = ReviewZoom.pinched(from: ReviewZoom(), by: 2, anchor: CGPoint(x: 200, y: 350), in: videoSize)
+        let far = ReviewZoom.panned(from: zoom, by: CGSize(width: 5000, height: -5000), in: videoSize)
+        let rect = far.rect(in: videoSize)
+        XCTAssertEqual(rect.minX, 0, accuracy: 1e-9)
+        XCTAssertEqual(rect.maxY, videoSize.height, accuracy: 1e-9)
+        XCTAssertTrue(rect.contains(CGRect(origin: .zero, size: videoSize)))
+    }
+
+    /// A drawing made while zoomed lands on the same spot of the picture at 1× (drawings are kept in
+    /// shares of the rect the video is drawn into)
+    func testADrawingMadeZoomedSitsInTheSamePlaceAtOneTimes() {
+        let zoom = ReviewZoom.pinched(from: ReviewZoom(), by: 3, anchor: CGPoint(x: 300, y: 200), in: videoSize)
+        let rect = zoom.rect(in: videoSize)
+        let touch = CGPoint(x: 150, y: 400)
+        let stored = touch.normalized(in: rect)
+        // The touch's point of the picture, worked out by hand from the zoom
+        let picture = CGPoint(x: (touch.x - rect.minX) / zoom.scale, y: (touch.y - rect.minY) / zoom.scale)
+        let atOne = stored.denormalized(in: CGRect(origin: .zero, size: videoSize))
+        XCTAssertEqual(atOne.x, picture.x, accuracy: 1e-6)
+        XCTAssertEqual(atOne.y, picture.y, accuracy: 1e-6)
+    }
+
+    func testTheZoomLabel() {
+        XCTAssertEqual(ReviewZoom(scale: 2).label, "2×")
+        XCTAssertEqual(ReviewZoom(scale: 2.43).label, "2.4×")
+        XCTAssertFalse(ReviewZoom(scale: 1.01).isZoomed)
+        XCTAssertTrue(ReviewZoom(scale: 1.1).isZoomed)
+    }
+
+    // MARK: Swiping between swings (28 Nov 2026)
+
+    func testASidewaysSwipeMovesAlongTheList() {
+        XCTAssertEqual(ReviewSwipe.of(translation: CGSize(width: -120, height: 10), startX: 300), .next)
+        XCTAssertEqual(ReviewSwipe.of(translation: CGSize(width: 120, height: -10), startX: 100), .previous)
+    }
+
+    func testShortOrUpAndDownDragsAreNotSwipes() {
+        XCTAssertNil(ReviewSwipe.of(translation: CGSize(width: -40, height: 0), startX: 300))
+        XCTAssertNil(ReviewSwipe.of(translation: CGSize(width: -100, height: 90), startX: 300))
+    }
+
+    /// A right swipe from the left edge is the system's Back: the review leaves it alone
+    func testARightSwipeFromTheEdgeIsLeftToBack() {
+        XCTAssertNil(ReviewSwipe.of(translation: CGSize(width: 200, height: 0), startX: 10))
+        XCTAssertEqual(ReviewSwipe.of(translation: CGSize(width: -200, height: 0), startX: 10), .next)
+    }
+
+    func testTheSwipesTargetsAndEnds() {
+        let order = [UUID(), UUID(), UUID()]
+        XCTAssertEqual(ReviewSwipe.next.target(from: order[1], in: order), order[2])
+        XCTAssertEqual(ReviewSwipe.previous.target(from: order[1], in: order), order[0])
+        XCTAssertNil(ReviewSwipe.next.target(from: order[2], in: order))
+        XCTAssertNil(ReviewSwipe.previous.target(from: order[0], in: order))
+        XCTAssertNil(ReviewSwipe.next.target(from: UUID(), in: order), "a swing no longer listed goes nowhere")
+    }
 }

@@ -100,7 +100,7 @@ final class FilmingConditions {
         case .critical:
             Warning(text: "Your iPhone is too hot to film. Let it cool in the shade.", blocks: true)
         case .serious:
-            Warning(text: "Your iPhone is getting hot. Keep it out of direct sun.", blocks: false)
+            Warning(text: "Your iPhone is hot. Take it out of its case and keep it in the shade.", blocks: false)
         default:
             nil
         }

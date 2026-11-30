@@ -54,6 +54,10 @@ final class SwingExportService {
         var includeBallFlight: Bool = true
         var includePhaseMarkers: Bool = false
         var includeWatermark: Bool = true
+        /// The plane lines from behind, as the review shows them (29 Nov 2026)
+        var includePlaneLines: Bool = false
+        /// For the plane's shoulder line: the trail shoulder is the right one for a right-hander
+        var isLeftHanded: Bool = false
 
         // Styling
         var skeletonColor = UIColor(red: 0.08, green: 0.93, blue: 0.36, alpha: 1) // Flushed green

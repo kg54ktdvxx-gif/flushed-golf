@@ -60,6 +60,11 @@ extension Design {
         case golfer = "figure.golf"
         case sound = "speaker.wave.2.fill"
         case haptics = "iphone.radiowaves.left.and.right"
+        /// A note on the findings: why a check wasn't made
+        case info = "info.circle"
+        /// Advice written by Apple Intelligence on the phone, or by the app's own rules
+        case writtenByModel = "apple.intelligence"
+        case writtenByApp = "checkmark.seal"
 
         // A swing's layers
         case clubPath = "point.topleft.down.to.point.bottomright.curvepath"

@@ -327,26 +327,20 @@ extension VideoPlayerViewModel {
         aspect: CGFloat,
         color: (Int) -> Color
     ) -> [ProcessedTrailPoint] {
-        guard detections.count >= 2 else { return [] }
-        let trail = ClubTrailProcessor.buildTrail(
-            from: detections,
-            takeawayFrame: takeawayFrame,
-            impactFrame: impactFrame,
-            fps: fps,
-            impactAnchor: nil
-        )
-        let times = trail.map { presentationTime(forFrame: $0.frameIndex, analysed: analysed, fps: fps) }
-        let speeds = TrailColorScheme.relativeSpeeds(points: trail.map(\.point), times: times, aspect: aspect, afterGap: trail.map(\.afterGap))
-        return trail.enumerated().map { index, point in
+        ClubPath.build(
+            detections: detections, takeawayFrame: takeawayFrame, impactFrame: impactFrame,
+            analysed: analysed, fps: fps, aspect: aspect
+        ).map { point in
             ProcessedTrailPoint(
                 point: point.point,
                 frameIndex: point.frameIndex,
                 color: color(point.frameIndex),
-                speedColor: TrailColorScheme.relativeSpeedColor(speeds[index]),
-                time: times[index],
+                speedColor: TrailColorScheme.relativeSpeedColor(point.speed),
+                time: point.time,
                 source: point.source,
                 confidence: point.confidence,
-                afterGap: point.afterGap
+                afterGap: point.afterGap,
+                isDrawn: point.isDrawn
             )
         }
     }
@@ -357,21 +351,7 @@ extension VideoPlayerViewModel {
         analysed: [(frameIndex: Int, time: TimeInterval)],
         fps: Double
     ) -> TimeInterval {
-        let frameDuration = 1 / max(fps, 1)
-        guard let first = analysed.first, let last = analysed.last else { return Double(frameIndex) * frameDuration }
-        if frameIndex <= first.frameIndex { return first.time - Double(first.frameIndex - frameIndex) * frameDuration }
-        if frameIndex >= last.frameIndex { return last.time + Double(frameIndex - last.frameIndex) * frameDuration }
-        // Binary search for the analysed frames either side
-        var low = 0
-        var high = analysed.count - 1
-        while high - low > 1 {
-            let middle = (low + high) / 2
-            if analysed[middle].frameIndex <= frameIndex { low = middle } else { high = middle }
-        }
-        let before = analysed[low]
-        let after = analysed[high]
-        let share = Double(frameIndex - before.frameIndex) / Double(max(after.frameIndex - before.frameIndex, 1))
-        return before.time + share * (after.time - before.time)
+        ClubPath.presentationTime(forFrame: frameIndex, analysed: analysed, fps: fps)
     }
 
     private func colorForFrame(

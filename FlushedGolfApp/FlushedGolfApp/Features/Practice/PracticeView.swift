@@ -40,6 +40,8 @@ struct PracticeView: View {
     @State private var cameraState: CameraState = .starting
     @State private var isVisible = false
     @State private var showSetupGuide = false
+    /// During a session the controls are folded to a chip and End (a tap on the picture)
+    @State private var controlsFolded = false
     @State private var confirmEnd = false
     @AppStorage(PracticeSessionController.HandsFree.key) private var handsFree = true
     /// A session is running but the camera has stopped handing over pictures: the app cannot see
@@ -69,12 +71,28 @@ struct PracticeView: View {
         ZStack {
             Design.Palette.ground.ignoresSafeArea()
             cameraLayer
+                // During a session a tap on the picture folds the controls to a chip and End, and
+                // a second tap brings them back; nothing folds by itself
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard session.isActive else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) { controlsFolded.toggle() }
+                }
+                .accessibilityAction(named: controlsFolded ? "Show the controls" : "Hide the controls") {
+                    guard session.isActive else { return }
+                    controlsFolded.toggle()
+                }
             controlsLayer
             sessionOverlays
+        }
+        .onChange(of: session.isActive) { _, isActive in
+            if !isActive { controlsFolded = false }
         }
         .animation(.easeInOut(duration: 0.25), value: session.replaySwing?.id)
         .animation(.easeInOut(duration: 0.25), value: session.awaitingCall?.id)
         .animation(.easeInOut(duration: 0.2), value: session.state)
+        // Any tap brings back the golfer's brightness if the session dimmed the screen
+        .simultaneousGesture(TapGesture().onEnded { ScreenDimmer.shared.touched() })
         .task { await setUp() }
         .onAppear {
             isVisible = true
@@ -87,9 +105,13 @@ struct PracticeView: View {
             TVDisplayModel.shared.reset()
             level.stop()
             conditions.stop()
+            ScreenDimmer.shared.stop()
             Task { await pauseForBackground() }
         }
         .onChange(of: scenePhase) { _, phase in
+            // iOS keeps a brightness the app set after the app has gone: it is put back first
+            if phase != .active { ScreenDimmer.shared.stop() }
+            if phase == .active, session.isActive { ScreenDimmer.shared.sessionStarted() }
             if phase == .background { Task { await pauseForBackground() } }
             if phase == .active, isVisible { resumeCameraIfNeeded() }
         }
@@ -97,6 +119,7 @@ struct PracticeView: View {
             TVTrace.note(isRecording ? "recording.start" : "recording.stop")
             session.recordingChanged(isRecording: isRecording)
         }
+        .modifier(AddressWatch(viewModel: viewModel, session: session))
         .onChange(of: viewModel?.lastProcessedSwing?.id) { _, id in
             guard id != nil, let swing = viewModel?.lastProcessedSwing else { return }
             TVTrace.note("swing.saved", "\(swing.id)")
@@ -132,6 +155,7 @@ struct PracticeView: View {
         .modifier(CameraEventLog())
         .onChange(of: session.isActive) { _, isActive in logSession(isActive: isActive) }
         .onChange(of: viewModel?.golferOutOfSight ?? false) { _, isOut in session.golferOutOfSight(isOut) }
+        .modifier(HeatWatch(session: session, viewModel: viewModel))
         // While the camera is on, check each second that pictures are still arriving
         .task(id: cameraState == .running) { await watchForABlindCamera() }
         .statusBarHidden(session.isActive)
@@ -246,9 +270,15 @@ struct PracticeView: View {
     /// panel at the foot. Tempo Trainer, the TV help and Settings are on Swings.
     private var controlsLayer: some View {
         VStack(spacing: 0) {
-            topRow
+            if !(session.isActive && controlsFolded) {
+                topRow
+            }
             if hasCamera, !session.isActive {
                 SetupChecks(level: level, viewModel: viewModel, conditions: conditions)
+                    .padding(.top, Design.Space.gap)
+            }
+            if session.isActive {
+                sessionNotes
                     .padding(.top, Design.Space.gap)
             }
             Spacer(minLength: 0)
@@ -298,6 +328,20 @@ struct PracticeView: View {
                     Text(club.displayName).tag(Optional(club))
                 }
             }
+            // The session's two switches: they change rarely, so they live here rather than over
+            // the picture (the owner, 25 Nov 2026: the panel hid the feet and the ball)
+            Section("Session") {
+                Toggle(isOn: $handsFree) {
+                    Text("Hands-Free Buttons")
+                    Text("Volume down or an AirPods click replays the last swing. Volume up keeps it.")
+                }
+                .accessibilityIdentifier("practice.handsFree")
+                Toggle(isOn: $callItFirst) {
+                    Text("Call It First")
+                    Text("Say whether each swing felt good before you see it.")
+                }
+                .accessibilityIdentifier("practice.callItFirst")
+            }
         } label: {
             GlassMenuLabel(title: setupTitle)
         }
@@ -340,40 +384,14 @@ struct PracticeView: View {
 
     /// Before a session: the TV switch while a TV is connected, what the last session saved, and
     /// one Start
+    /// Only what starts a session, over a picture that shows through: the switches are in the
+    /// view-and-club menu (the owner, 25 Nov 2026: the panel covered the feet and the ball)
     private var idlePanel: some View {
-        DesignPanel {
+        DesignPanel(seeThrough: true) {
             // Only while a TV is connected, as Apple's scene accessory example does
             if TVDisplayModel.shared.isAvailable {
                 TVToggle()
             }
-            Toggle(isOn: $handsFree) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Hands-Free Buttons")
-                        .font(Design.TextStyle.body)
-                        .foregroundStyle(Design.Palette.text)
-                    Text("Volume down or an AirPods click replays the last swing. Volume up keeps it.")
-                        .font(Design.TextStyle.note)
-                        .foregroundStyle(Design.Palette.secondText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .tint(Design.Palette.accent)
-            .frame(minHeight: Design.Space.target)
-            .accessibilityIdentifier("practice.handsFree")
-            Toggle(isOn: $callItFirst) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Call It First")
-                        .font(Design.TextStyle.body)
-                        .foregroundStyle(Design.Palette.text)
-                    Text("Say whether each swing felt good before you see it.")
-                        .font(Design.TextStyle.note)
-                        .foregroundStyle(Design.Palette.secondText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .tint(Design.Palette.accent)
-            .frame(minHeight: Design.Space.target)
-            .accessibilityIdentifier("practice.callItFirst")
             if let saved = session.finishedSummary, saved > 0 {
                 HStack(spacing: Design.Space.gap) {
                     Image(symbol: .check)
@@ -392,6 +410,19 @@ struct PracticeView: View {
                     .accessibilityLabel("View the swings")
                     .accessibilityIdentifier("practice.viewSaved")
                 }
+            }
+            // After the session (a trial, 28 Nov 2026): the swings held back are analysed now
+            if AnalysisPacing.shared.batchTotal > 0 {
+                let pacing = AnalysisPacing.shared
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Analysing swing \(min(pacing.batchDone + 1, pacing.batchTotal)) of \(pacing.batchTotal)")
+                        .font(Design.TextStyle.body)
+                        .foregroundStyle(Design.Palette.text)
+                    ProgressView(value: Double(pacing.batchDone), total: Double(pacing.batchTotal))
+                        .tint(Design.Palette.accent)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("practice.analysisQueue")
             }
             Button {
                 guard let viewModel else { return }
@@ -415,61 +446,108 @@ struct PracticeView: View {
             .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
             .disabled(!startEnabled)
             .accessibilityIdentifier("practice.check")
-
-            Text("Each swing is saved on its own. Tap End when you're done.")
-                .font(Design.TextStyle.note)
-                .foregroundStyle(Design.Palette.secondText)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
         }
     }
 
     /// While a session runs: the swings saved and the last tempo, big enough to read from the
     /// mat, what the phone is waiting for, and the way to stop
+    /// One slim bar over a picture that shows through (the owner, 25 Nov 2026: the panel hid the
+    /// feet and the ball): the swings saved and the last tempo, still read from the mat, what the
+    /// phone is waiting for, and End. A tap on the picture folds it to a chip and End.
+    @ViewBuilder
     private var runningPanel: some View {
         let count = session.savedSwings.count
-        return DesignPanel(spacing: 16) {
-            HStack(alignment: .bottom, spacing: Design.Space.gap) {
-                DesignBigNumber(value: "\(count)", label: count == 1 ? "swing saved" : "swings saved")
+        if controlsFolded {
+            HStack(spacing: Design.Space.tight) {
+                GlassChip(text: "\(count) saved · " + stateText + (PracticeText.rateChip(viewModel?.filmingFrameRate ?? PracticeText.fullFrameRate).map { " · " + $0 } ?? ""), tint: stateTint)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(PracticeText.saved(count) + " " + stateText)
+                    .accessibilityIdentifier("practice.state")
                 Spacer(minLength: 0)
-                if let tempo = PracticeText.lastTempo(session.savedSwings) {
-                    DesignBigNumber(value: tempo, label: "last tempo")
+                endButton
+            }
+            .padding(.horizontal, Design.Space.margin)
+            .padding(.bottom, Design.Space.tight)
+        } else {
+            DesignPanel(spacing: 0, seeThrough: true) {
+                // One row: the count with what it counts and what the phone waits for beside it,
+                // the last tempo, and End
+                HStack(alignment: .center, spacing: Design.Space.gap) {
+                    Text("\(count)")
+                        .font(Design.TextStyle.large)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .foregroundStyle(Design.Palette.text)
+                        .accessibilityLabel("\(count) " + (count == 1 ? "swing saved" : "swings saved"))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(count == 1 ? "swing saved" : "swings saved")
+                            .font(Design.TextStyle.detail)
+                            .foregroundStyle(Design.Palette.secondText)
+                            .accessibilityHidden(true)
+                        Text(stateText)
+                            .font(Design.TextStyle.headline)
+                            .foregroundStyle(stateTint)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.updatesFrequently)
+                            .accessibilityIdentifier("practice.state")
+                    }
+                    Spacer(minLength: 0)
+                    if let tempo = PracticeText.lastTempo(session.savedSwings) {
+                        DesignBigNumber(value: tempo, label: "last tempo", font: Design.TextStyle.large)
+                    }
+                    endButton
                 }
             }
+        }
+    }
+
+    private var stateText: String {
+        PracticeText.state(recording: session.state == .recording, pictureCheck: session.pictureCheck)
+    }
+
+    private var stateTint: Color {
+        session.state == .recording ? Design.Palette.impact : Design.Palette.accent
+    }
+
+    /// End asks first: a stray tap from the mat or a pocket would otherwise end the session
+    private var endButton: some View {
+        Button("End") { confirmEnd = true }
+            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
+            .accessibilityLabel("End Session")
+            .accessibilityIdentifier("practice.endSession")
+    }
+
+    /// During a session, what was in the panel's notes, now at the top beside the other checks
+    @ViewBuilder
+    private var sessionNotes: some View {
+        VStack(spacing: Design.Space.tight) {
+            if let rate = PracticeText.rateChip(viewModel?.filmingFrameRate ?? PracticeText.fullFrameRate) {
+                GlassChip(text: rate, symbol: .warning, tint: Design.Palette.top)
+                    .accessibilityIdentifier("practice.frameRate")
+            }
             if cameraIsBlind {
-                DesignNote(text: "The camera isn't sending pictures, so a swing can't be seen. End the session, close Film and open it again.", onDismiss: nil)
+                GlassChip(text: "The camera isn't sending pictures. End, close Film and open it again.", symbol: .warning, tint: Design.Palette.top)
                     .accessibilityIdentifier("practice.blind")
             }
             // Waiting for a swing it can't see: say so (the voice says it too, once)
             if viewModel?.golferOutOfSight == true, session.state == .ready, !cameraIsBlind {
-                DesignNote(text: PracticeText.outOfSight, onDismiss: nil)
+                GlassChip(text: PracticeText.outOfSight, symbol: .warning, tint: Design.Palette.top)
                     .accessibilityIdentifier("practice.outOfSight")
             }
             if let verdict = session.pictureVerdict {
                 // A tick in green when the whole swing is in; the warning otherwise
-                DesignNote(
+                GlassChip(
                     text: PracticeText.picture(verdict),
                     symbol: verdict == .inFrame ? .check : .warning,
-                    tint: verdict == .inFrame ? Design.Palette.accent : Design.Palette.top,
-                    onDismiss: nil
+                    tint: verdict == .inFrame ? Design.Palette.accent : Design.Palette.top
                 )
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("practice.picture")
             }
-            Text(PracticeText.state(recording: session.state == .recording, pictureCheck: session.pictureCheck))
-                .font(Design.TextStyle.sectionTitle)
-                .foregroundStyle(session.state == .recording ? Design.Palette.impact : Design.Palette.accent)
-                .accessibilityAddTraits(.updatesFrequently)
-                .accessibilityIdentifier("practice.state")
-            Button {
-                confirmEnd = true
-            } label: {
-                Text("End Session")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary))
-            .accessibilityIdentifier("practice.endSession")
         }
+        .padding(.horizontal, Design.Space.margin)
     }
 
     // MARK: - Choices
@@ -675,6 +753,42 @@ enum PracticeText {
         (faceOn ? "Face On" : "From Behind") + " · " + (club ?? .driver).displayName
     }
 
+    /// The full frame rate: below it the phone's heat has slowed the camera
+    static let fullFrameRate: Double = 240
+
+    /// Said once when the phone's heat changes the camera's rate during a session (the owner,
+    /// 25 Nov 2026: "The user needs to hear if the phone is heating up and switching fps").
+    /// Nil when nothing need be said.
+    ///
+    /// The camera holds 240 at iOS's first heat level (the owner, 29 Nov 2026: "prefer not to drop
+    /// fps when possible"), so a step down is always the serious level or above, and is said, with
+    /// what helps (out of its case, in the shade). On 25 Nov in the sun the first level came
+    /// 2 min 55 s after the camera opened and the serious one 9 min 15 s in; users found a warning
+    /// at the first level came "very quickly" (28 Nov). It says the phone is cooling or has cooled
+    /// only after it `warned` that it was hot, and the caller remembers that.
+    static func heatLine(rate: Double, previous: Double, warned: Bool) -> String? {
+        let now = Int(rate.rounded())
+        guard now > 0, now != Int(previous.rounded()) else { return nil }
+        if rate > previous {
+            guard warned else { return nil }
+            return rate >= fullFrameRate
+                ? "Your phone has cooled. Filming at \(now) frames a second again."
+                : "Your phone is cooling. Filming at \(now) frames a second."
+        }
+        if rate >= 100 {
+            return "Your phone is hot, so it's filming at \(now) frames a second. Take it out of its case and shade it between swings."
+        }
+        return "Your phone is very hot, so it's filming at \(now) frames a second. Let it cool in the shade before filming more."
+    }
+
+    /// The chip while heat has slowed the camera; nil at the full rate (held at the first heat
+    /// level, so a slower rate means the phone is hot)
+    static func rateChip(_ rate: Double) -> String? {
+        let now = Int(rate.rounded())
+        guard now > 0, rate < fullFrameRate else { return nil }
+        return "Filming at \(now) fps · " + (now >= 100 ? "phone hot" : "phone very hot")
+    }
+
     /// The newest swing's tempo. A swing just saved is still being analysed: until it has been,
     /// the swing before it stays up. A swing that has been analysed and has no tempo (no swing
     /// was found in it, or its analysis failed) shows none: until 22 Nov 2026 the number of an
@@ -738,6 +852,32 @@ private struct CameraEventLog: ViewModifier {
 
     private func started(_ note: Notification) {
         FilmLog.note("camera started running")
+    }
+}
+
+/// The phone's heat changed the camera's rate: said once during a session (the owner, 25 Nov
+/// 2026), and shown as a chip by the screen
+private struct HeatWatch: ViewModifier {
+    let session: PracticeSessionController
+    let viewModel: CaptureViewModel?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: viewModel?.filmingFrameRate ?? PracticeText.fullFrameRate) { _, rate in
+                session.filmingRateChanged(to: rate)
+            }
+        #if DEBUG
+            // `--fake-heat`: during a session the phone warms (240 held), then is hot (120), then cools to 240,
+            // four seconds apart, so the voice and the chip can be checked without a hot phone
+            .task(id: session.isActive) {
+                guard session.isActive, ProcessInfo.processInfo.arguments.contains("--fake-heat"), let viewModel else { return }
+                for tier in [ThermalAdaptationService.ThermalTier.fair, .serious, .nominal] {
+                    try? await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled else { return }
+                    await viewModel.applyHeat(tier, frameRate: tier.recommendedFrameRate)
+                }
+            }
+        #endif
     }
 }
 
@@ -908,6 +1048,10 @@ private struct SetupChecks: View {
         VStack(spacing: Design.Space.tight) {
             check(level.isLevel, level.isLevel ? "Phone is level" : (level.isAvailable ? levelHint : "Checking level"))
             check(framing.isOK, framing.text)
+            // Heat has slowed the camera: the rate it films at now
+            if let rate = PracticeText.rateChip(viewModel?.filmingFrameRate ?? PracticeText.fullFrameRate) {
+                check(false, rate)
+            }
             // Storage, heat and light only when something is wrong
             ForEach(conditions.warnings(isLowLight: viewModel?.autoDetectState?.isLowLight ?? false), id: \.text) { warning in
                 check(false, warning.text)
@@ -927,5 +1071,19 @@ private struct SetupChecks: View {
             return level.rollDegrees > 0 ? "Tilt the top left" : "Tilt the top right"
         }
         return level.pitchDegrees > 0 ? "Tilt the top back" : "Tilt the top forward"
+    }
+}
+
+
+/// Tells the session when the golfer stands to the ball or leaves it: nothing new is said while
+/// they are at address (29 Nov 2026). Apart from the screen's body, which is long for the type-checker.
+private struct AddressWatch: ViewModifier {
+    let viewModel: CaptureViewModel?
+    let session: PracticeSessionController
+
+    func body(content: Content) -> some View {
+        content.onChange(of: viewModel?.isInAddressPosition ?? false) { _, isInAddress in
+            session.addressChanged(isInAddress: isInAddress)
+        }
     }
 }

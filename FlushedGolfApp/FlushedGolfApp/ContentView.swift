@@ -83,6 +83,7 @@ struct ContentView: View {
     @Bindable var navigation: AppNavigation
     @Environment(\.modelContext) private var modelContext
     @Environment(\.services) private var services
+    @Environment(\.scenePhase) private var scenePhase
     /// Still read by the swing player (`hideTabBar`); kept until the player stops using it.
     @State private var router = NavigationRouter()
 
@@ -128,6 +129,12 @@ struct ContentView: View {
             await StoredClipFiguresRepair.runIfNeeded(modelContext: modelContext)
             // Analyses stopped part way (the app closed, the phone restarted) are finished now
             await AnalysisResume.runAtLaunch(modelContext: modelContext, processor: services.videoProcessor)
+        }
+        // Analyses stopped while they waited for a session's end (the app went to the background)
+        // run when the app is back in front, not only at the next launch
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await AnalysisPacing.shared.resumeAbandoned(modelContext: modelContext, processor: services.videoProcessor) }
         }
     }
 }

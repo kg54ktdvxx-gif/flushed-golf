@@ -3,9 +3,11 @@
 // FlushedGolf - The review screen's timeline: frames of the swing with takeaway, top, impact
 // and finish marked, and their names underneath
 //
-// R2 of Docs/REDESIGN_PLAN_2026-11-19.md. The scrubbing, the snap to a mark and the marks
-// themselves are StudioTimeline's (Studio/StudioTimeline.swift); this is their new look: names in
-// sentence case under the strip, at a text style that follows the reader's text size.
+// R2 of Docs/REDESIGN_PLAN_2026-11-19.md. The marks themselves are StudioTimeline's
+// (Studio/StudioTimeline.swift); this is their new look: names in sentence case under the strip, at
+// a text style that follows the reader's text size. Scrubbing follows the finger frame by frame and
+// never snaps to a mark (users' feedback, 28 Nov 2026: the snap made the frames beside a mark
+// unreachable); the names under the strip jump to their mark.
 
 import AVFoundation
 import FlushedGolfCore
@@ -38,15 +40,11 @@ struct ReviewTimeline: View {
     let markers: [StudioPhaseMarker]
     let thumbnails: [UIImage]
 
-    /// Marker the scrub is currently snapped to, so the haptic fires once on arrival
-    @State private var snappedMarker: Int?
-
     /// The names share the strip's width, so they grow with the text size only so far
     @ScaledMetric(relativeTo: .caption2) private var labelScale: CGFloat = 1
     private var cappedLabelScale: CGFloat { min(labelScale, 1.35) }
 
     static let stripHeight: CGFloat = 44
-    private static let snapDistance: CGFloat = 8
 
     var body: some View {
         VStack(spacing: 2) {
@@ -87,7 +85,6 @@ struct ReviewTimeline: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in scrub(to: value.location.x, width: width) }
-                    .onEnded { _ in snappedMarker = nil }
             )
         }
         .frame(height: Self.stripHeight)
@@ -172,21 +169,16 @@ struct ReviewTimeline: View {
     // MARK: Actions
 
     private func scrub(to x: CGFloat, width: CGFloat) {
-        guard width > 0 else { return }
+        guard let fraction = Self.scrubFraction(x: x, width: width) else { return }
         viewModel.pause()
-
-        if let marker = markers.first(where: { abs(width * $0.fraction - x) < Self.snapDistance }) {
-            if snappedMarker != marker.id {
-                snappedMarker = marker.id
-                UISelectionFeedbackGenerator().selectionChanged()
-            }
-            Task { await viewModel.seek(to: .showingFrame(at: marker.timestamp)) }
-            return
-        }
-
-        snappedMarker = nil
-        let fraction = Double(min(max(x / width, 0), 1))
         Task { await viewModel.seekToVisibleFraction(fraction) }
+    }
+
+    /// Where a finger at `x` on a strip `width` wide puts the playhead: exactly under the finger,
+    /// whatever marks are near (no snap), kept within the strip
+    nonisolated static func scrubFraction(x: CGFloat, width: CGFloat) -> Double? {
+        guard width > 0 else { return nil }
+        return Double(min(max(x / width, 0), 1))
     }
 
     private func jump(to marker: StudioPhaseMarker) {

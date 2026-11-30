@@ -202,11 +202,13 @@ extension DesignEmptyState where Actions == EmptyView {
 struct DesignBigNumber: View {
     let value: String
     let label: String
+    /// `Design.TextStyle.giant`, or `large` in the slim bar while filming
+    var font: Font = Design.TextStyle.giant
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value)
-                .font(Design.TextStyle.giant)
+                .font(font)
                 .monospacedDigit()
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
@@ -248,6 +250,9 @@ struct DesignProgressBar: View {
 /// happening, and the one thing to do. It runs on under the home indicator.
 struct DesignPanel<Content: View>: View {
     var spacing: CGFloat = Design.Space.gap
+    /// Over the camera's picture: the picture shows through, darkened enough for the words
+    /// (the owner, 25 Nov 2026: the filming controls hid the framing)
+    var seeThrough = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -259,10 +264,17 @@ struct DesignPanel<Content: View>: View {
         .padding(.bottom, Design.Space.tight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            UnevenRoundedRectangle(
+            let shape = UnevenRoundedRectangle(
                 topLeadingRadius: Design.Radius.sheet, topTrailingRadius: Design.Radius.sheet, style: .continuous
             )
-            .fill(Design.Palette.surface)
+            Group {
+                if seeThrough {
+                    shape.fill(.ultraThinMaterial)
+                        .overlay(shape.fill(Design.Palette.ground.opacity(0.45)))
+                } else {
+                    shape.fill(Design.Palette.surface)
+                }
+            }
             .ignoresSafeArea(edges: .bottom)
         }
     }

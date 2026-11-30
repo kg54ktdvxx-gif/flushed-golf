@@ -31,12 +31,12 @@ struct ShareSwingSheet: View {
     @State private var saved = false
     @State private var errorMessage: String?
     /// The last export and the settings it was made with, reused while they don't change
-    @State private var exported: (url: URL, clubPath: Bool, body: Bool, name: Bool)?
+    @State private var exported: (url: URL, clubPath: Bool, body: Bool, name: Bool, plane: Bool)?
 
     private enum Action { case save, share }
 
     /// - Parameters: the layers the review shows now, so the video carries the same ones
-    init(videoURL: URL, analysisResult: SwingAnalysisResult, showsClubPath: Bool, showsBody: Bool) {
+    init(videoURL: URL, analysisResult: SwingAnalysisResult, showsClubPath: Bool, showsBody: Bool, showsPlane: Bool = false) {
         self.videoURL = videoURL
         self.analysisResult = analysisResult
         // Not narrowed by what the analysis holds now: opened while the review is still loading,
@@ -47,6 +47,9 @@ struct ShareSwingSheet: View {
         config.includeSkeleton = showsBody
         config.includeBallFlight = true
         config.includePhaseMarkers = false
+        // The plane lines from behind, as the review shows them (29 Nov 2026)
+        config.includePlaneLines = showsPlane
+        config.isLeftHanded = UserPreferences.shared.handedness == .left
         _config = State(initialValue: config)
     }
 
@@ -68,7 +71,7 @@ struct ShareSwingSheet: View {
         }
         .designSheet(title: "Share") { dismiss() }
         // A different video can be saved too
-        .onChange(of: [config.includeClubTrail, config.includeSkeleton, config.includeWatermark]) { saved = false }
+        .onChange(of: [config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines]) { saved = false }
         .task { await makeThumbnail() }
         .onDisappear { exportService.cleanupExportedFiles() }
     }
@@ -96,13 +99,15 @@ struct ShareSwingSheet: View {
         let leftPicture = Self.clubLeftPicture(analysisResult)
         let hasPath = Self.hasClubPath(analysisResult) && !leftPicture
         let hasBody = Self.hasBody(analysisResult)
+        let hasPlane = Self.hasPlane(analysisResult)
         return DesignGroup {
             row(
                 "Club Path", detail: hasPath ? nil : leftPicture ? "The club left the picture" : "Not found in this swing",
                 isOn: shown($config.includeClubTrail, if: hasPath), enabled: hasPath
             )
             row("Body", detail: hasBody ? nil : "Not found in this swing", isOn: shown($config.includeSkeleton, if: hasBody), enabled: hasBody)
-            row("Flushed Golf Name", detail: "Small, in a corner", isOn: $config.includeWatermark, enabled: true)
+            row("Plane Lines", detail: hasPlane ? nil : "Measured from behind only", isOn: shown($config.includePlaneLines, if: hasPlane), enabled: hasPlane)
+            row("Flushed Golf Logo", detail: "In the corner", isOn: $config.includeWatermark, enabled: true)
         }
         .disabled(working != nil)
     }
@@ -206,15 +211,17 @@ struct ShareSwingSheet: View {
     /// The exported video for the current settings, made once
     private func video() async throws -> URL {
         if let exported, exported.clubPath == config.includeClubTrail, exported.body == config.includeSkeleton,
-           exported.name == config.includeWatermark, FileManager.default.fileExists(atPath: exported.url.path) {
+           exported.name == config.includeWatermark, exported.plane == config.includePlaneLines,
+           FileManager.default.fileExists(atPath: exported.url.path) {
             return exported.url
         }
         // The switch for the path keeps its setting while the swing has no path to show. What is
         // drawn follows the swing: no path of a club that left the picture.
         var drawn = config
         if Self.clubLeftPicture(analysisResult) { drawn.includeClubTrail = false }
+        if !Self.hasPlane(analysisResult) { drawn.includePlaneLines = false }
         let url = try await exportService.exportVideo(sourceURL: videoURL, analysisResult: analysisResult, config: drawn)
-        exported = (url, config.includeClubTrail, config.includeSkeleton, config.includeWatermark)
+        exported = (url, config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines)
         return url
     }
 
@@ -254,6 +261,11 @@ struct ShareSwingSheet: View {
     /// its path, with a gap, in both.)
     static func clubLeftPicture(_ result: SwingAnalysisResult) -> Bool {
         ClubInFrame.leaving(during: result.clubSwing, clubs: result.frames.values.compactMap(\.club))?.hasPath == false
+    }
+
+    /// The plane lines need the head and the hands at address (`AddressShaftLineView`)
+    static func hasPlane(_ result: SwingAnalysisResult) -> Bool {
+        result.clubSwing?.addressHands != nil
     }
 
     private static func hasBody(_ result: SwingAnalysisResult) -> Bool {

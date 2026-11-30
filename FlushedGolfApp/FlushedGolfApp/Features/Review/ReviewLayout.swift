@@ -73,3 +73,96 @@ enum ReviewLayout {
         return time <= impact + 0.0005 ? .down : .after
     }
 }
+
+// MARK: - ReviewZoom
+
+/// Pinch to zoom on the review video (users' feedback, 28 Nov 2026): the video and everything
+/// drawn over it are drawn into a larger rect, so lines keep their width and stay sharp. All in the
+/// video's own view, whose size is the video's frame on the screen.
+nonisolated struct ReviewZoom: Equatable {
+    /// The clip is 1080 pixels across: at 4× on a Pro Max each pixel covers about 1.6 points, so
+    /// more zoom would only enlarge blur
+    static let maxScale: CGFloat = 4
+    /// Below this the video is taken to be at 1× (a pinch rarely ends exactly there)
+    static let fitTolerance: CGFloat = 0.02
+
+    var scale: CGFloat = 1
+    /// Where the zoomed rect's top-left corner sits, in the view (zero or negative)
+    var offset: CGSize = .zero
+
+    var isZoomed: Bool { scale > 1 + Self.fitTolerance }
+
+    /// The rect the video is drawn into: never smaller than the view, never leaving a gap at an edge
+    func rect(in size: CGSize) -> CGRect {
+        let zoom = clamped(in: size)
+        return CGRect(x: zoom.offset.width, y: zoom.offset.height, width: size.width * zoom.scale, height: size.height * zoom.scale)
+    }
+
+    /// The same zoom kept within 1×…4× and with the picture covering the whole view
+    func clamped(in size: CGSize) -> ReviewZoom {
+        let scale = min(max(scale, 1), Self.maxScale)
+        let minX = size.width - size.width * scale, minY = size.height - size.height * scale
+        return ReviewZoom(
+            scale: scale,
+            offset: CGSize(width: min(max(offset.width, minX), 0), height: min(max(offset.height, minY), 0))
+        )
+    }
+
+    /// A pinch from `start` by `magnification`: the point of the picture under `anchor` (in the
+    /// view) stays under it
+    static func pinched(from start: ReviewZoom, by magnification: CGFloat, anchor: CGPoint, in size: CGSize) -> ReviewZoom {
+        let newScale = min(max(start.scale * magnification, 1), maxScale)
+        // The anchor's place in the unzoomed picture
+        let x = (anchor.x - start.offset.width) / start.scale
+        let y = (anchor.y - start.offset.height) / start.scale
+        let zoom = ReviewZoom(scale: newScale, offset: CGSize(width: anchor.x - x * newScale, height: anchor.y - y * newScale))
+        return zoom.clamped(in: size)
+    }
+
+    /// A one-finger pan from `start` by `translation`
+    static func panned(from start: ReviewZoom, by translation: CGSize, in size: CGSize) -> ReviewZoom {
+        ReviewZoom(
+            scale: start.scale,
+            offset: CGSize(width: start.offset.width + translation.width, height: start.offset.height + translation.height)
+        ).clamped(in: size)
+    }
+
+    /// "2.4×", as the Camera app writes it
+    var label: String {
+        let rounded = (scale * 10).rounded() / 10
+        return rounded == rounded.rounded() ? "\(Int(rounded))×" : String(format: "%.1f×", rounded)
+    }
+}
+
+// MARK: - ReviewSwipe
+
+/// A sideways swipe on the video at 1× moves to the swing beside this one (users' feedback, 28 Nov
+/// 2026). Left: the next swing down the Swings list (older); right: the one above it (newer).
+nonisolated enum ReviewSwipe: Equatable {
+    case next
+    case previous
+
+    /// How far a swipe must go, and how much more sideways than up or down
+    static let minimumDistance: CGFloat = 60
+    static let sidewaysRatio: CGFloat = 1.5
+    /// A right swipe that starts this near the screen's left edge is the system's Back, not ours
+    static let backEdge: CGFloat = 28
+
+    /// The swipe a drag makes, if any. `startX` is in the screen's coordinates.
+    static func of(translation: CGSize, startX: CGFloat) -> ReviewSwipe? {
+        let across = translation.width, down = translation.height
+        guard abs(across) >= minimumDistance, abs(across) >= abs(down) * sidewaysRatio else { return nil }
+        if across > 0 {
+            return startX <= backEdge ? nil : .previous
+        }
+        return .next
+    }
+
+    /// The swing a swipe lands on in `order` (the Swings list, top to bottom), or nil at either end
+    /// or when `current` is no longer in the list
+    func target(from current: UUID, in order: [UUID]) -> UUID? {
+        guard let index = order.firstIndex(of: current) else { return nil }
+        let wanted = self == .next ? index + 1 : index - 1
+        return order.indices.contains(wanted) ? order[wanted] : nil
+    }
+}

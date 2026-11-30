@@ -33,7 +33,7 @@ struct ReviewLayersSheet: View {
                 )
                 layer("Body", hasBody ? "Skeleton and joints" : "No body found in this swing", .golfer, isOn: $showBody, available: hasBody)
                 layer(
-                    "Swing Plane", canShowSwingPlane ? "Ball through the hands at address" : "From behind only",
+                    "Swing Plane", canShowSwingPlane ? Self.planeDetail : "From behind only",
                     .angle, isOn: $showSwingPlane, available: canShowSwingPlane
                 )
                 layer(
@@ -50,6 +50,10 @@ struct ReviewLayersSheet: View {
         }
         .designSheet(title: "Layers", onClose: onClose)
     }
+
+    /// What the two plane lines are (users' feedback, 28 Nov 2026: they weren't sure what the
+    /// dashed and dotted lines meant). The same words name them on the picture.
+    static let planeDetail = "Dashed: the club's angle at address. Dotted: the top of the plane, through your shoulders. Swing between them."
 
     private var drawingsDetail: String {
         let count = drawingState.annotations.count

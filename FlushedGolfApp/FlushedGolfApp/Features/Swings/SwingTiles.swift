@@ -120,7 +120,8 @@ struct SwingTile: View {
                         GeometryReader { geo in
                             let frame = Self.filledRect(imageAspect: aspect, in: geo.size)
                             DesignClubPath(
-                                points: preview.path.map { $0.denormalized(in: frame) }, speeds: preview.speeds, gaps: Set(preview.gaps ?? [])
+                                points: preview.path.map { $0.denormalized(in: frame) }, speeds: preview.speeds, gaps: Set(preview.gaps ?? []),
+                                impactIndex: preview.impactIndex, pictureWidth: frame.width
                             )
                         }
                     }
@@ -162,7 +163,10 @@ struct SwingTile: View {
         default: break
         }
         let name = title.joined(separator: " · ")
-        if swing.isProcessing { return RowLines(title: name, finding: "Analysing…") }
+        if swing.isProcessing {
+            // Held for a pause or the session's end (28 Nov 2026), or being analysed
+            return RowLines(title: name, finding: Self.isWaiting(swing) ? "Waiting to be analysed…" : "Analysing…")
+        }
         guard let preview else { return RowLines(title: name, finding: "") }
         guard preview.foundSwing else {
             return RowLines(title: name, finding: "No swing was found in this video.", action: "Open it to see why.")
@@ -175,9 +179,14 @@ struct SwingTile: View {
         return [preview.finding, preview.action].compactMap { $0 }.filter { !$0.isEmpty }.map { ". " + $0 }.joined()
     }
 
+    /// Held back from analysis for now (a pause between swings, or the session's end)
+    static func isWaiting(_ swing: RecordedSwing) -> Bool {
+        swing.isProcessing && swing.processingStage == AnalysisPacing.waitingStage
+    }
+
     /// The line at the tile's foot: what is happening to the swing, or its tempo, or its club
     static func footer(for swing: RecordedSwing, preview: SwingPreview?) -> String? {
-        if swing.isProcessing { return "Analysing" }
+        if swing.isProcessing { return isWaiting(swing) ? "Waiting" : "Analysing" }
         if let preview, !preview.foundSwing { return "No swing found" }
         if let ratio = swing.decodedMetrics?.tempoRatio, ratio > 0, ratio.isFinite {
             return SwingText.tempo(Double(ratio))
@@ -200,7 +209,7 @@ struct SwingTile: View {
         }
         if let preview, !preview.foundSwing, !swing.isProcessing { parts.append("no swing found") }
         if swing.isFavorite { parts.append("starred") }
-        if swing.isProcessing { parts.append("analysing") }
+        if swing.isProcessing { parts.append(Self.isWaiting(swing) ? "waiting to be analysed" : "analysing") }
         if let isPicked { parts.append(isPicked ? "selected" : "not selected") }
         return parts.joined(separator: ", ")
     }
@@ -258,6 +267,9 @@ struct SwingThumbnail: View {
     private static let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 100
+        // Address pictures are up to 400 points on their long side (29 Nov 2026): about 360 KB
+        // each decoded, so the cache is held to about 24 MB, a few screens of tiles
+        cache.totalCostLimit = 24 * 1024 * 1024
         return cache
     }()
 
@@ -287,7 +299,13 @@ struct SwingThumbnail: View {
         let key = swing.id.uuidString as NSString
         if let cached = cache.object(forKey: key) { return cached }
         guard let data = swing.thumbnail, let image = UIImage(data: data) else { return nil }
-        cache.setObject(image, forKey: key)
+        let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        cache.setObject(image, forKey: key, cost: cost)
         return image
+    }
+
+    /// A swing's picture changed (`SwingPreviewStore.addressPicture`)
+    static func forget(_ id: UUID) {
+        cache.removeObject(forKey: id.uuidString as NSString)
     }
 }

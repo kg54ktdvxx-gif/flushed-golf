@@ -134,6 +134,8 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // AVFoundation components
     private var videoDevice: AVCaptureDevice?
+    /// A camera is open (none on the simulator)
+    var hasVideoDevice: Bool { videoDevice != nil }
     private var videoInput: AVCaptureDeviceInput?
     private var videoDataOutput: AVCaptureVideoDataOutput?
 
@@ -188,10 +190,27 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// Looks at the picture each second: 60 while a session waits for a swing, 6 before one,
     /// when a look only feeds "are you in the picture?" and the phone need not work so hard
     private var looksPerSecond: Double = 6
+    /// The most looks a second the phone's heat allows (Eco Mode since 29 Nov 2026: 30 at the first
+    /// heat level, 20 above it; without it, no limit). Slowed, never stopped: the body keypoints stay on at every level.
+    private var heatLookLimit: Double = .infinity
+    /// The looks a second asked for now, for the film log
+    nonisolated let looksNow = OSAllocatedUnfairLock(initialState: 6.0)
+
+    /// The pose check's rate for the phone's heat. `LiveSwingReplayTests` plays the range sessions
+    /// at 30 and 20 looks a second: every swing is still found once.
+    func limitLooks(forHeat tier: ThermalAdaptationService.ThermalTier, slower: Bool) {
+        heatLookLimit = switch (slower, tier) {
+        case (false, _), (_, .nominal): .infinity
+        case (true, .fair): 30
+        case (true, .serious), (true, .critical): 20
+        }
+        look(perSecond: looksPerSecond)
+    }
 
     private func noteFrameRate(_ rate: Double) {
         liveFrameRate.withLock { $0 = rate }
-        let looks = looksPerSecond
+        let looks = min(looksPerSecond, heatLookLimit)
+        looksNow.withLock { $0 = looks }
         // Whatever the camera's rate
         analysisGate.withLock { $0.stride = max(1, Int((rate / looks).rounded())) }
     }
@@ -657,6 +676,47 @@ final class CameraService: NSObject, @unchecked Sendable {
         self.videoDataOutput = output
     }
 
+    // MARK: - The app's own sound
+
+    /// A host-clock time on the camera's clock: the newest picture's stamp, moved on by the time
+    /// since it came (as the sound-in-step check reckons it)
+    nonisolated func cameraTime(atHost host: Double) -> Double {
+        Self.cameraTime(atHost: host, picture: newestPicture.withLock { $0 })
+    }
+
+    nonisolated static func cameraTime(atHost host: Double, picture: (stamp: Double, arrived: Double)?) -> Double {
+        guard let picture else { return host }
+        return picture.stamp + (host - picture.arrived)
+    }
+
+    /// For tests: a picture as the camera's callback notes it (its stamp, and when it arrived on
+    /// the host clock)
+    nonisolated func notePicture(stamp: Double, arrived: Double) {
+        newestPicture.withLock { $0 = (stamp, arrived) }
+    }
+
+    /// The app began a sound (`AppSounds`): the microphone is silenced in the swings from then
+    /// until it ends, at most a minute on. Returns the start on the camera's clock, which the end
+    /// must be given back exactly: worked out again from a newer picture it would differ by the
+    /// camera's arrival jitter, and the open window would never be closed (found in review, 28 Nov
+    /// 2026: every clip within a minute of a prompt was silenced).
+    nonisolated func appSoundBegan(atHost host: Double) -> Double {
+        let start = cameraTime(atHost: host)
+        recorder.keepSoundQuiet(from: start, to: start + 60)
+        return start
+    }
+
+    /// The sound that began at `startedAt` (camera time, as `appSoundBegan` returned it) ended at
+    /// `endedAtHost`: silenced to its end plus `padding` (the speaker's delay and the room's ring).
+    /// Written in the film log, so a clip can be checked.
+    nonisolated func appSoundEnded(_ what: String, startedAt start: Double, endedAtHost: Double, padding: Double) {
+        let end = max(start, cameraTime(atHost: endedAtHost))
+        recorder.endSoundQuiet(startedAt: start, at: end + padding)
+        FilmLog.note(String(
+            format: "app sound \"%@\" %.2f to %.2f s; kept out of the swings' sound to %.2f s", what, start, end, end + padding
+        ))
+    }
+
     // MARK: - Auto-Detection Control
 
     /// Enable auto-detection mode
@@ -1097,6 +1157,9 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
             case let .started(from):
                 appDebug(.camera, "📹 Auto-detect: downswing seen at \(String(format: "%.3f", timestamp)) s, file from \(String(format: "%.3f", from)) s")
                 FilmLog.note("downswing seen at \(String(format: "%.2f", timestamp)) s; file from \(String(format: "%.2f", from)) s")
+                // The strike comes within a quarter of a second or so: its sound is kept even if
+                // the app was speaking then (users' feedback, 28 Nov 2026)
+                recorder.keepSound(from: timestamp - 0.1, to: timestamp + 0.7)
                 swingStartTimestamp = timestamp
                 await triggerAutoRecording(from: from)
             case .confirmed:

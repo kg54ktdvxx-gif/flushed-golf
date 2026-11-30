@@ -31,9 +31,14 @@ struct SwingPreview: Codable, Equatable, Sendable {
     /// only at half the way or more (22 Nov 2026)
     /// 9: the path only where the club head was seen, with `gaps`; a head that went to the
     /// picture's edge and came back keeps its path and its findings (23 Nov 2026)
-    static let currentVersion = 9
+    /// 10: a check from behind only where enough of the club head was seen
+    /// (`SwingObservations.minSeenPoints`); new wording when it wasn't (25 Nov 2026)
+    /// 11: the review's own path (`ClubPath.build`: each point timed to its frame on screen, so
+    /// the speeds and colours match), thinned by shape not by index, keeping the top and impact
+    /// (the owner, 29 Nov 2026: "the preview image is different than the one in the video")
+    static let currentVersion = 11
     /// Plenty for a tile; keeps the saved preview to a few kilobytes
-    static let maximumPoints = 80
+    static let maximumPoints = 120
 
     var version = SwingPreview.currentVersion
     /// Club path, normalized to the displayed video frame
@@ -60,6 +65,9 @@ struct SwingPreview: Codable, Equatable, Sendable {
     /// The club the findings were worked out for. A swing whose club is changed afterwards is not
     /// this preview's any more, and gets a new one.
     var club: String?
+    /// When the club started back, seconds: the tile's picture is taken there, at the address
+    /// (29 Nov 2026; it was 0.5 s into the clip, often before the golfer was set)
+    var addressTime: Double?
 
     /// Builds the preview from a swing's saved analysis. Prefers the full analysis result, and falls
     /// back to the separate club array that older swings saved. `aspect` is the displayed
@@ -94,21 +102,23 @@ struct SwingPreview: Codable, Equatable, Sendable {
         // The found swing cuts the path to the swing. With none found the path is every club position
         // in the clip: the phase models' guesses at the takeaway and impact are wrong on three clips
         // in five, and cut real swings short
-        let trail = leaving?.hasPath == false ? [] : ClubTrailProcessor.buildTrail(
-            from: raw,
+        // The review's own path: the same builder, the same times and so the same speeds
+        let analysed = frames.map { (frameIndex: $0.frameIndex, time: $0.timestamp) }
+        let path = leaving?.hasPath == false ? [] : ClubPath.build(
+            detections: raw,
             takeawayFrame: clubSwing?.takeaway.frameIndex,
             impactFrame: clubSwing?.impact.frameIndex,
-            fps: fps
-        )
-        let speeds = TrailColorScheme.relativeSpeeds(
-            points: trail.map(\.point),
-            frames: trail.map(\.frameIndex),
+            analysed: analysed,
             fps: fps,
-            aspect: aspect,
-            afterGap: trail.map(\.afterGap)
+            aspect: aspect
         )
-        let kept = sampledIndices(count: trail.count, maximum: maximumPoints)
-        let gaps = Self.gaps(in: trail.map(\.afterGap), kept: kept)
+        let trail = path
+        let kept = keptIndices(
+            points: path.map(\.point), afterGap: path.map(\.afterGap), aspect: aspect, maximum: maximumPoints,
+            always: [clubSwing.flatMap { swing in path.firstIndex { $0.frameIndex >= swing.top.frameIndex } },
+                     clubSwing.flatMap { swing in path.firstIndex { $0.frameIndex >= swing.impact.frameIndex } }].compactMap { $0 }
+        )
+        let gaps = Self.gaps(in: path.map(\.afterGap), kept: kept)
 
         let tracked: Double? = frames.isEmpty ? nil : StudioMetricsStrip.trackedFraction(
             frames: frames,
@@ -118,7 +128,7 @@ struct SwingPreview: Codable, Equatable, Sendable {
 
         let words = clubSwing.flatMap { swing in
             findings(
-                swing: swing, frames: frames, trail: trail.map { ($0.frameIndex, $0.point, $0.afterGap) }, view: cameraView, fps: fps, aspect: aspect,
+                swing: swing, frames: frames, trail: trail.map { ($0.frameIndex, $0.point, $0.afterGap, $0.isDrawn ? nil : $0.source.isSeen) }, view: cameraView, fps: fps, aspect: aspect,
                 isLeftHanded: isLeftHanded, club: club.flatMap(SimplifiedClubCategory.init(rawValue:)), leaving: leaving
             )
         }
@@ -126,7 +136,7 @@ struct SwingPreview: Codable, Equatable, Sendable {
         let keptFrames = kept.map { trail[$0].frameIndex }
         return SwingPreview(
             path: kept.map { trail[$0].point },
-            speeds: kept.map { speeds[$0] },
+            speeds: kept.map { path[$0].speed },
             gaps: gaps.isEmpty ? nil : gaps,
             tracked: tracked,
             topIndex: clubSwing.flatMap { swing in partIndex(in: keptFrames, at: swing.top.frameIndex) },
@@ -134,7 +144,8 @@ struct SwingPreview: Codable, Equatable, Sendable {
             foundSwing: clubSwing != nil,
             finding: words?.finding,
             action: words?.action,
-            club: club
+            club: club,
+            addressTime: clubSwing?.takeaway.time
         )
     }
 
@@ -143,7 +154,7 @@ struct SwingPreview: Codable, Equatable, Sendable {
     static func findings(
         swing: SwingFinder.Swing,
         frames: [FrameData],
-        trail: [(frame: Int, point: CGPoint, afterGap: Bool)],
+        trail: [(frame: Int, point: CGPoint, afterGap: Bool, seen: Bool?)],
         view: DetectedCameraView?,
         fps: Double,
         aspect: CGFloat,
@@ -167,7 +178,7 @@ struct SwingPreview: Codable, Equatable, Sendable {
     static func observations(
         swing: SwingFinder.Swing,
         frames: [FrameData],
-        trail: [(frame: Int, point: CGPoint, afterGap: Bool)],
+        trail: [(frame: Int, point: CGPoint, afterGap: Bool, seen: Bool?)],
         view: DetectedCameraView?,
         fps: Double,
         aspect: CGFloat,
@@ -185,7 +196,8 @@ struct SwingPreview: Codable, Equatable, Sendable {
             SwingObservations.PathPoint(
                 position: item.point,
                 time: VideoPlayerViewModel.presentationTime(forFrame: item.frame, analysed: analysed, fps: fps),
-                afterGap: item.afterGap
+                afterGap: item.afterGap,
+                seen: item.seen
             )
         }
         // The trail shoulder on the frame nearest the takeaway
@@ -225,6 +237,58 @@ struct SwingPreview: Codable, Equatable, Sendable {
     static func sampledIndices(count: Int, maximum: Int) -> [Int] {
         guard count > maximum, maximum >= 2 else { return Array(0 ..< count) }
         return (0 ..< maximum).map { Int((Double($0) * Double(count - 1) / Double(maximum - 1)).rounded()) }
+    }
+
+    /// The points a tile keeps: at most `maximum`, chosen by the path's shape (Douglas-Peucker,
+    /// in the picture's own proportions), so the corners at the top and at impact stay where
+    /// thinning by index cut them. Each stretch's ends (either side of a gap) and `always` (the
+    /// top and impact) are kept.
+    static func keptIndices(points: [CGPoint], afterGap: [Bool], aspect: CGFloat, maximum: Int, always: [Int] = []) -> [Int] {
+        let count = points.count
+        guard count > maximum, maximum >= 2 else { return Array(0 ..< count) }
+        var fixed = Set([0, count - 1]).union(always.filter { $0 >= 0 && $0 < count })
+        for index in 1 ..< count where afterGap[index] { fixed.insert(index - 1); fixed.insert(index) }
+        let scaled = points.map { CGPoint(x: $0.x * aspect, y: $0.y) }
+
+        func simplify(_ tolerance: CGFloat) -> [Int] {
+            var keep = fixed
+            let anchors = fixed.sorted()
+            func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+                let dx = b.x - a.x, dy = b.y - a.y
+                let length = dx * dx + dy * dy
+                guard length > 0 else { return hypot(p.x - a.x, p.y - a.y) }
+                let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
+                return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+            }
+            func split(_ first: Int, _ last: Int) {
+                guard last > first + 1 else { return }
+                var farthest = first, most: CGFloat = 0
+                for index in first + 1 ..< last {
+                    let d = distance(scaled[index], scaled[first], scaled[last])
+                    if d > most { most = d; farthest = index }
+                }
+                guard most > tolerance else { return }
+                keep.insert(farthest)
+                split(first, farthest)
+                split(farthest, last)
+            }
+            for (a, b) in zip(anchors, anchors.dropFirst()) { split(a, b) }
+            return keep.sorted()
+        }
+
+        var tolerance: CGFloat = 0.0015
+        var kept = simplify(tolerance)
+        while kept.count > maximum, tolerance < 1 {
+            tolerance *= 1.5
+            kept = simplify(tolerance)
+        }
+        // Then evenly spaced points up to the most a tile keeps, so a straight stretch keeps its
+        // detail (its speeds change along it) as well as the corners
+        var all = Set(kept)
+        for index in sampledIndices(count: count, maximum: maximum) where all.count < maximum {
+            all.insert(index)
+        }
+        return all.sorted()
     }
 }
 
@@ -278,6 +342,24 @@ final class SwingPreviewStore {
             swing.previewData = try? JSONEncoder().encode(preview)
             try? modelContext.save()
             revision += 1
+            await addressPicture(for: swing, at: preview.addressTime, modelContext: modelContext)
         }
+    }
+
+    /// The tile's picture at the address, sharper than the one taken when the swing was saved:
+    /// at most 400 points on its long side (about 360 KB decoded; `SwingThumbnail` limits its
+    /// cache by cost). Made once, when the swing's preview is first built at this version.
+    static let pictureSize = CGSize(width: 400, height: 400)
+
+    private func addressPicture(for swing: RecordedSwing, at time: Double?, modelContext: ModelContext) async {
+        guard let time, time.isFinite, time >= 0, FileManager.default.fileExists(atPath: swing.videoURL.path) else { return }
+        let url = swing.videoURL
+        guard let data = try? await ThumbnailGenerator().generateThumbnail(for: url, atTime: time, maximumSize: Self.pictureSize),
+              swing.modelContext != nil, !swing.isDeleted
+        else { return }
+        swing.thumbnail = data
+        SwingThumbnail.forget(swing.id)
+        try? modelContext.save()
+        revision += 1
     }
 }

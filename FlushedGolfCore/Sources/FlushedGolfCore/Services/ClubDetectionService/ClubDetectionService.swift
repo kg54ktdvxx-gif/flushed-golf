@@ -111,6 +111,16 @@ public enum ClubDetectionSource: String, Sendable, Codable {
     /// Seen in what changes between frames on a still camera (`MotionHeadFinder`): a measurement,
     /// like the detector's own head, where the detector missed the club or was on something else
     case motion
+
+    /// The head was seen on this frame: found by the detector, followed by the tracker, or seen in
+    /// what moved between frames. Filled-in and predicted heads were made up from the frames
+    /// around them; the checks from behind count how many of each they read (25 Nov 2026).
+    public var isSeen: Bool {
+        switch self {
+        case .yolo, .visionTracker, .motion: true
+        case .opticalFlow, .vtOpticalFlow, .interpolated, .kalmanPredicted: false
+        }
+    }
 }
 
 // MARK: - ClubDetection

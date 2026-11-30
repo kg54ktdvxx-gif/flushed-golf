@@ -95,10 +95,9 @@ struct SwingsView: View {
                     CompareView(primary: pair.primary, secondary: pair.secondary)
                 }
                 .navigationDestination(for: RecordedSwing.self) { swing in
-                    SwingReviewDestination(swing: swing, namespace: transitionNamespace)
+                    SwingReviewDestination(swing: swing, order: reviewOrder, namespace: transitionNamespace)
                         .id(swing.id)
                         .environment(router)
-                        .navigationTransition(.zoom(sourceID: swing.id, in: transitionNamespace))
                 }
                 .modifier(arrivals)
                 .modifier(deleteQuestions)
@@ -354,6 +353,11 @@ struct SwingsView: View {
         SwingSession.sessions(visible: visibleSwings, all: swings)
     }
 
+    /// The swings as this list shows them, top to bottom, for swiping between them in the review
+    private var reviewOrder: [UUID] {
+        SwingSession.reviewOrder(of: sessions)
+    }
+
     // MARK: - Nothing to show
 
     /// No swings at all: what to do, and what this screen is for. Film and Import are in the
@@ -587,6 +591,15 @@ struct SwingsView: View {
             Self.didLaunchForDevelopment = true
             if let url = SwingImporter.launchImportURL {
                 importer.start(fileURL: url, modelContext: modelContext)
+            } else if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--open-swing"),
+                      index + 1 < ProcessInfo.processInfo.arguments.count {
+                // Development only: straight to the swing filmed or imported as this file (App
+                // Store screenshots, 26 Nov 2026)
+                let file = ProcessInfo.processInfo.arguments[index + 1]
+                let named = FetchDescriptor<RecordedSwing>(predicate: #Predicate { $0.videoFileName == file })
+                if let swing = try? modelContext.fetch(named).first {
+                    navigation.openSwing(swing.id)
+                }
             } else if ProcessInfo.processInfo.arguments.contains("--open-latest-swing") {
                 // Development only: straight to the newest swing's player
                 var newest = FetchDescriptor<RecordedSwing>(sortBy: [SortDescriptor(\.recordedAt, order: .reverse)])
@@ -605,11 +618,50 @@ struct SwingsView: View {
 
 /// The review screen a swing opens. The redesigned screen has been the only one since R5 of the
 /// redesign (19 Nov 2026), when the owner had accepted it on the phone and Draw had joined it.
+///
+/// A sideways swipe on the video opens the swing beside it in the Swings list (users' feedback,
+/// 28 Nov 2026). The swing is swapped in place, so Back still returns to Swings at once. The
+/// screen is made afresh for each swing (`.id`): nothing of the last swing's analysis, drawings,
+/// notes or sheet can stay on show, whether the new one is analysed, still analysing or failed.
 struct SwingReviewDestination: View {
     let swing: RecordedSwing
+    var order: [UUID] = []
     var namespace: Namespace.ID?
 
+    /// The swing swiped to; nil: the one opened. Looked up once, when the swipe lands.
+    @State private var swipedTo: RecordedSwing?
+    @State private var cameFrom: ReviewSwipe = .next
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        ReviewScreen(swing: swing, namespace: namespace)
+        let current = swipedTo ?? swing
+        ReviewScreen(swing: current, namespace: namespace, order: order) { target, swipe in
+            let wanted = FetchDescriptor<RecordedSwing>(predicate: #Predicate { $0.id == target })
+            guard let found = try? modelContext.fetch(wanted).first else { return }
+            cameFrom = swipe
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.3)) { swipedTo = found }
+        }
+        .id(current.id)
+        .transition(reduceMotion ? .opacity : .asymmetric(
+            insertion: .move(edge: cameFrom == .next ? .trailing : .leading),
+            removal: .move(edge: cameFrom == .next ? .leading : .trailing)
+        ))
+        // Back zooms into the tile of the swing on show, not the one first opened
+        .modifier(ZoomBack(sourceID: current.id, namespace: namespace))
+    }
+}
+
+/// The zoom back into a swing's tile, where there is a namespace to find it in
+struct ZoomBack: ViewModifier {
+    let sourceID: UUID
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            content
+        }
     }
 }

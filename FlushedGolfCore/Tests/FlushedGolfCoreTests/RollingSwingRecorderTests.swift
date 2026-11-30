@@ -553,6 +553,72 @@ final class RollingSwingRecorderTests: XCTestCase {
         XCTAssertGreaterThan(recorder.currentStatistics.soundBuffersWritten, 100)
     }
 
+    /// The app's own voice is silenced in the file, where it spoke and nowhere else, and the strike
+    /// is kept even while it speaks (users' feedback, 28 Nov 2026)
+    func testTheAppsOwnVoiceIsSilencedAndTheStrikeKept() async throws {
+        let pool = try SmallPool(width: width, height: height)
+        let recorder = RollingSwingRecorder(configuration: shortLeadIn)
+        let url = temporaryMovie()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let soundLength = 1_024.0 / 48_000
+
+        recorder.arm()
+        await film(0 ..< 720, with: recorder, pool: pool)
+        try await Task.sleep(for: .milliseconds(200))
+        // The app spoke from 3.3 s to 3.7 s; the strike, at 3.55 s, is kept
+        recorder.keepSoundQuiet(from: 3.3, to: 3.7)
+        recorder.keepSound(from: 3.5, to: 3.6)
+
+        let before = try stride(from: 0.0, to: 3.0, by: soundLength).map { try AppSoundQuietTests.tone(at: $0, frames: 1_024) }
+        try recorder.start(to: url, includesSound: true) { start in
+            before.filter { CMSampleBufferGetPresentationTimeStamp($0).seconds + soundLength > start.seconds }
+        }
+        var time = 3.0
+        for chunk in stride(from: 720, to: 960, by: 24) {
+            await film(chunk ..< chunk + 24, with: recorder, pool: pool)
+            while time < Double(chunk + 24) / 240 {
+                recorder.routeSound(try AppSoundQuietTests.tone(at: time, frames: 1_024)) { _ in }
+                time += soundLength
+            }
+        }
+        _ = try await recorder.stop()
+        XCTAssertGreaterThan(recorder.currentStatistics.soundBuffersSilenced, 0)
+        XCTAssertTrue(recorder.currentStatistics.description.contains("silenced where the app spoke"))
+
+        // The file's sound, decoded, as loudness over stretches of it
+        let asset = AVURLAsset(url: url)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        let track = try XCTUnwrap(audioTracks.first)
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMIsFloatKey: true, AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsNonInterleaved: false, AVNumberOfChannelsKey: 1, AVSampleRateKey: 48_000
+        ])
+        reader.add(output)
+        XCTAssertTrue(reader.startReading())
+        // The file's own times begin at its first picture; the windows are on the camera's clock
+        let fileStart = try XCTUnwrap(recorder.currentStatistics.lastFileStart)
+        var stamped: [(time: Double, value: Float)] = []
+        while let sample = output.copyNextSampleBuffer() {
+            let first = CMSampleBufferGetPresentationTimeStamp(sample).seconds + fileStart
+            for (index, value) in try AppSoundQuietTests.floats(of: sample).enumerated() {
+                stamped.append((first + Double(index) / 48_000, value))
+            }
+        }
+        func loudness(_ from: Double, _ to: Double) -> Double {
+            let values = stamped.filter { $0.time >= from && $0.time < to }.map { Double($0.value) }
+            guard !values.isEmpty else { return -1 }
+            return (values.map { $0 * $0 }.reduce(0, +) / Double(values.count)).squareRoot()
+        }
+        let spoken = max(loudness(3.33, 3.47), loudness(3.63, 3.67))
+        let strike = loudness(3.52, 3.58)
+        let around = loudness(3.1, 3.25)
+        XCTAssertGreaterThan(around, 0.2, "the tone is in the file away from the voice")
+        XCTAssertGreaterThan(strike, 0.2, "the strike is kept although the app was speaking")
+        XCTAssertGreaterThanOrEqual(spoken, 0, "the spoken stretch is in the file")
+        XCTAssertLessThan(spoken, around / 20, "where the app spoke the file is silent")
+    }
+
     /// Sound stamped later than the pictures (the microphone's clock running ahead of the camera's,
     /// as on 22 Nov 2026) never makes the file longer than its picture
     func testSoundStampedAfterThePictureIsLeftOut() async throws {

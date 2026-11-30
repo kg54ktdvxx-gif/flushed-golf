@@ -72,9 +72,9 @@ public actor ThermalAdaptationService: ThermalAdaptationServiceProtocol {
         public var recommendedFrameRate: Double {
             switch self {
             case .nominal: AppConfiguration.Capture.defaultFrameRate // 240
-            case .fair: AppConfiguration.Capture.thermalFairFrameRate // 120
-            case .serious: AppConfiguration.Capture.thermalSeriousFrameRate // 60
-            case .critical: AppConfiguration.Capture.thermalCriticalFrameRate // 30
+            case .fair: AppConfiguration.Capture.thermalFairFrameRate // 240: held
+            case .serious: AppConfiguration.Capture.thermalSeriousFrameRate // 120
+            case .critical: AppConfiguration.Capture.thermalCriticalFrameRate // 60 (filming blocked)
             }
         }
 
@@ -207,7 +207,7 @@ public actor ThermalAdaptationService: ThermalAdaptationServiceProtocol {
         case .nominal:
             logger.info("Thermal state → Nominal: restoring \(Int(newFrameRate))fps")
         case .fair:
-            logger.warning("Thermal state → Fair: reducing to \(Int(newFrameRate))fps")
+            logger.warning("Thermal state → Fair: filming at \(Int(newFrameRate))fps")
         case .serious:
             logger.error("Thermal state → Serious: reducing to \(Int(newFrameRate))fps")
         case .critical:
