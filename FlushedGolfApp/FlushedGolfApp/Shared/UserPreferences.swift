@@ -16,9 +16,15 @@ final class UserPreferences {
     enum Keys {
         static let onboardingComplete = "onboardingComplete"
         static let enableHaptics = "enableHaptics"
+        /// Clips play their own sound in the review and in Compare (users' request, 5 Dec 2026)
+        static let reviewSound = "reviewSoundOn"
     }
 
     // MARK: - Onboarding & Profile
+
+    /// Clips play their own sound when reviewed: one setting for every swing, on until the golfer
+    /// turns it off with the review's Sound tool (users' request, 5 Dec 2026)
+    @AppStorage(Keys.reviewSound) var reviewSoundOn = true
 
     /// Whether onboarding has been completed
     @AppStorage(Keys.onboardingComplete) var onboardingComplete = false

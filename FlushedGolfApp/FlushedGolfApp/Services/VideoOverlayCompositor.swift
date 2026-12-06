@@ -266,6 +266,10 @@ final class VideoOverlayCompositor: Sendable {
             drawClubTrail(in: context, currentFrameIndex: frameIndex, currentTime: CMTimeGetSeconds(timestamp))
         }
 
+        if let strobe = config.strobe {
+            drawStrobe(strobe, in: context, currentTime: CMTimeGetSeconds(timestamp))
+        }
+
         if let planeLines {
             drawPlaneLines(planeLines, in: context)
         }
@@ -416,6 +420,20 @@ final class VideoOverlayCompositor: Sendable {
     /// Draw club trail with progressive reveal — only shows trail up to the frame being drawn —
     /// with the review's own line (`ClubPathStyle`): a curve coloured by speed with a soft edge,
     /// faint after impact
+    /// Each club head whose moment has played, where it was, kept to the end (Strobe Effect)
+    private func drawStrobe(_ strobe: StrobeSprites, in context: CGContext, currentTime: TimeInterval) {
+        for sprite in strobe.sprites where sprite.time <= currentTime + 0.0005 {
+            let box = strobe.place(sprite, in: videoFrame)
+            // The context is flipped to a top-left origin: an image drawn into it stands upside
+            // down unless flipped back around its own box
+            context.saveGState()
+            context.translateBy(x: box.minX, y: box.maxY)
+            context.scaleBy(x: 1, y: -1)
+            context.draw(sprite.image, in: CGRect(origin: .zero, size: box.size))
+            context.restoreGState()
+        }
+    }
+
     private func drawClubTrail(in context: CGContext, currentFrameIndex: Int, currentTime: TimeInterval) {
         let visiblePoints = clubTrailPoints.filter {
             Self.isRevealed($0, currentFrameIndex: currentFrameIndex, currentTime: currentTime)

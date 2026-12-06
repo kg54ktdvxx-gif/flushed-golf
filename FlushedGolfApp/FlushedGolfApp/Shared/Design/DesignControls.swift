@@ -59,6 +59,8 @@ struct GlassTool: Identifiable {
     let id: String
     let title: String
     let symbol: Design.Symbol
+    /// A tool that stays on (Strobe Effect) is drawn in the accent colour while it is
+    var isOn: Bool? = nil
     let action: () -> Void
 }
 
@@ -76,11 +78,12 @@ struct GlassToolColumn: View {
                         Text(tool.title)
                             .font(Design.TextStyle.label)
                     }
-                    .foregroundStyle(Design.Palette.text)
+                    .foregroundStyle(tool.isOn == true ? Design.Palette.accent : Design.Palette.text)
                     .frame(minWidth: 62, minHeight: 54)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(tool.isOn.map { $0 ? "On" : "Off" } ?? "")
                 .accessibilityIdentifier("review.tool.\(tool.id)")
             }
         }

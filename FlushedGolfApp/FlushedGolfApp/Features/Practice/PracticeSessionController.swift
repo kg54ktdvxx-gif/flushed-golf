@@ -36,6 +36,12 @@ final class PracticeSessionController {
 
     /// Shown after End session: how many swings were kept.
     var finishedSummary: Int?
+    /// The training focus this session's swings are judged against, as it was at the start; nil
+    /// with none set (Docs/COACH_LOOP_PLAN_2026-12-01.md, change B)
+    private(set) var focus: CoachingNote.Focus?
+    /// This session's reps against the focus: those that counted, and those that could be judged
+    private(set) var repsMet = 0
+    private(set) var repsJudged = 0
 
     /// Swings the golfer deleted from the replay while analysis was still running; removed once it ends.
     private var pendingDeletion: Set<UUID> = []
@@ -93,7 +99,7 @@ final class PracticeSessionController {
 
     /// - Parameter practiceSwingFirst: The first swing is a practice swing: it is analysed to
     ///   see that the club stays in the picture, then thrown away.
-    func start(viewModel: CaptureViewModel, practiceSwingFirst: Bool = false) {
+    func start(viewModel: CaptureViewModel, practiceSwingFirst: Bool = false, focus: CoachingNote.Focus? = nil) {
         guard state == .idle else { return }
         savedSwings = []
         finishedSummary = nil
@@ -101,6 +107,9 @@ final class PracticeSessionController {
         pictureVerdict = nil
         state = .ready
         lastCue = nil
+        self.focus = focus
+        repsMet = 0
+        repsJudged = 0
         // A rate already lowered before the start was on the screen's chip: not said again
         announcedRate = viewModel.filmingFrameRate
         UIApplication.shared.isIdleTimerDisabled = true
@@ -151,7 +160,8 @@ final class PracticeSessionController {
         heatLog.stop()
         let kept = savedSwings.filter { !pendingDeletion.contains($0.id) }.count
         voice.golferBusy = false
-        voice.say(kept == 1 ? "Session over. One swing saved." : "Session over. \(kept) swings saved.")
+        voice.say((kept == 1 ? "Session over. One swing saved." : "Session over. \(kept) swings saved.")
+            + (focus != nil && repsJudged > 0 ? " \(repsMet) of \(repsJudged) counted." : ""))
         finishedSummary = kept
         // Let the line in progress and the last line finish before releasing the audio session
         // (it was a fixed 2.5 s, which cut a tempo line still being said: 29 Nov 2026)
@@ -409,8 +419,13 @@ final class PracticeSessionController {
     private func watchForTempo(_ swing: RecordedSwing, number: Int, modelContext: ModelContext) {
         tempoWatchTasks[swing.id]?.cancel()
         tempoWatchTasks[swing.id] = Task { [weak self] in
-            // Analysis takes ~10 s; give up after 60 s
-            for _ in 0 ..< 240 where swing.isProcessing {
+            // Analysis takes ~10 s; give up after 60 s. With a training focus, wait as long as the
+            // session runs (up to 10 min): the rep is counted however late its analysis ends, and
+            // a line that comes too late is dropped as out of date (seen on the simulator, 1 Dec
+            // 2026: an analysis that took 2 min was never judged)
+            let limit = self?.focus == nil ? 240 : 2_400
+            for _ in 0 ..< limit where swing.isProcessing {
+                if limit > 240, self?.state == .idle { break }
                 try? await Task.sleep(for: .milliseconds(250))
                 if Task.isCancelled { return }
             }
@@ -424,6 +439,11 @@ final class PracticeSessionController {
             // Analysed after the session (Eco Mode): no tempo line during it, and none late at its
             // end; the batch's end says one line for all of them (`AnalysisPacing.batchSummary`)
             guard EcoMode.analysisTiming != .afterSession else { return }
+            // With a training focus, one line for the rep instead of the tempo cue
+            if let focus = self.focus {
+                await self.sayRep(swing, focus: focus, modelContext: modelContext)
+                return
+            }
             guard self.state != .idle, !swing.isProcessing,
                   let ratio = swing.decodedMetrics?.tempoRatio, ratio.isFinite, ratio > 0 else { return }
             // With Call It First, the tempo comes after the call (or its window), not over it
@@ -490,6 +510,44 @@ final class PracticeSessionController {
     /// and ran into the next swing). The number is on the screen; `number` stays for the film log.
     static func coachLine(number: Int, ratio: Double, cue: Cue, previous: Cue?) -> String {
         "\(spokenRatio(ratio).capitalizedFirst). " + (cue == previous ? cue.again : cue.said)
+    }
+
+    /// Judges the swing against the focus from its own measurements, counts it, and says one line:
+    /// "3, in range. 4 of 6." A swing whose figure wasn't measured is "Not seen." and is
+    /// not counted either way.
+    private func sayRep(_ swing: RecordedSwing, focus: CoachingNote.Focus, modelContext: ModelContext) async {
+        guard state != .idle, !swing.isProcessing else { return }
+        let measure = await RepMeasures.load([swing], in: modelContext)[swing.id] ?? RepMeasure()
+        guard state != .idle, !pendingDeletion.contains(swing.id) else { return }
+        // With Call It First, the line comes after the call (or its window), not over it
+        for _ in 0 ..< 60 where awaitingCall?.id == swing.id {
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+        }
+        let outcome = TrainingRules.judge(focus, measure)
+        if outcome != .notJudged { repsJudged += 1 }
+        if outcome == .met { repsMet += 1 }
+        FilmLog.note("rep against \(focus.rawValue): \(outcome.rawValue), \(repsMet) of \(repsJudged)")
+        voice.say(
+            Self.repLine(focus: focus, outcome: outcome, measure: measure, met: repsMet, judged: repsJudged), kind: .feedback,
+            isStale: { [weak self] in
+                guard let self else { return true }
+                return self.state == .idle || self.savedSwings.last?.id != swing.id
+            }
+        )
+    }
+
+    /// "3, in range. 4 of 6." / "Over the top. 2 of 5." / "Not seen. 2 of 5.": one short
+    /// line, as the 29 Nov 2026 voice rules ask
+    static func repLine(focus: CoachingNote.Focus, outcome: RepOutcome, measure: RepMeasure, met: Int, judged: Int) -> String {
+        var said = TrainingRules.spokenOutcome(focus, outcome, measure: measure)
+        if outcome != .notJudged, focus == .tempoQuick || focus == .tempoSlow, let ratio = measure.tempoRatio {
+            // "3 and a half", without "to one": with a tempo focus the number can only be the tempo,
+            // and the line stays within the 29 Nov rule's ten words
+            let number = SwingObservations.Tempo.spoken(ratio).replacingOccurrences(of: " to 1", with: "")
+            said = number.capitalizedFirst + ", " + said.prefix(1).lowercased() + said.dropFirst()
+        }
+        return judged > 0 ? said + " \(met) of \(judged)." : said
     }
 
     private static func coachCue(for swing: RecordedSwing, modelContext: ModelContext) -> Cue {
@@ -1225,6 +1283,14 @@ final class AnalysisPacing {
 
     /// Swings stopped while waiting, analysed now the app is back in front: one at a time, as at
     /// launch. Not during a session that holds analyses back.
+    /// A swing whose analysis was stopped while it ran (iOS took the background time back): it is
+    /// analysed when the app is back in front, as one stopped while it waited (audit A5, 1 Dec 2026)
+    func stoppedPartWay(_ swing: UUID) {
+        guard !abandoned.contains(swing) else { return }
+        abandoned.append(swing)
+        FilmLog.note("analysis of a swing was stopped part way; it is analysed when the app is back in front")
+    }
+
     func resumeAbandoned(modelContext: ModelContext, processor: any VideoProcessingServiceProtocol) async {
         guard !abandoned.isEmpty, !shouldWaitNow else { return }
         let ids = abandoned

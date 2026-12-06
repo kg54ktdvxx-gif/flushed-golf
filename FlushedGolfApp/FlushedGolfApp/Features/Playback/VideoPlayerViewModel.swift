@@ -520,6 +520,8 @@ final class VideoPlayerViewModel {
     private func makePlaybackController(videoURL: URL) {
         let controller = PlaybackController(videoURL: videoURL, frameRate: swing.frameRate)
         self.playbackController = controller
+        // The review's Sound setting, for every swing (users' request, 5 Dec 2026)
+        controller.isMuted = !UserPreferences.shared.reviewSoundOn
 
         // Set initial playback rate from user preferences
         controller.setPlaybackRate(Float(UserPreferences.shared.defaultPlaybackSpeed))

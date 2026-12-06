@@ -37,6 +37,8 @@ struct ProgressTabView: View {
                     VStack(spacing: 14) {
                         clubFilter
                         Group {
+                            // What the golfer is working on, when a focus is set
+                            FocusRow(refresh: swings.count)
                             WeekCard(week: week, club: filter == .all ? nil : filter.title)
                             TempoCard(points: ProgressSummary.tempoByDay(measured))
                             if let typical {
@@ -299,7 +301,7 @@ private struct TempoCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 chart
-                Text("The shaded band around 3:1 is typical of tour players.")
+                Text("The shaded band is around 3:1, what a small study of tour professionals measured.")
                     .font(Design.TextStyle.note)
                     .foregroundStyle(Design.Palette.secondText)
                     .fixedSize(horizontal: false, vertical: true)

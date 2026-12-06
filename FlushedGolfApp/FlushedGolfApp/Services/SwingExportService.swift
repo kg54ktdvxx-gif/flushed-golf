@@ -56,6 +56,8 @@ final class SwingExportService {
         var includeWatermark: Bool = true
         /// The plane lines from behind, as the review shows them (29 Nov 2026)
         var includePlaneLines: Bool = false
+        /// Strobe Effect: the club heads, added as the swing plays and kept (`ReviewStrobe`)
+        var strobe: StrobeSprites?
         /// For the plane's shoulder line: the trail shoulder is the right one for a right-hander
         var isLeftHanded: Bool = false
 

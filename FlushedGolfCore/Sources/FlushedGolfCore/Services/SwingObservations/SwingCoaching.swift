@@ -3,8 +3,12 @@
 // FlushedGolf - What the observations mean: the facts in words, a likely cause, one cue, and
 // drills from a fixed library
 //
-// Stage 6 of Docs/LONG_TERM_PLAN_2026-11-18.md (18 Nov 2026). This is the written coaching: it
-// always works, and it is what the on-device model's coaching falls back to (ObservationCoach).
+// Stage 6 of Docs/LONG_TERM_PLAN_2026-11-18.md (18 Nov 2026). This is the coaching every swing
+// shows. Until 6 Dec 2026 Apple's on-device model reworded the cause for the plane focuses
+// (ObservationCoach); measured on the owner's 25 Nov range session, it stated a ball flight the app
+// cannot see, and the owner chose the written cause everywhere (decision M5,
+// Docs/Research/GolfKnowledge_2026-12/14_MEASUREMENT_COACH_PLAN.md §14.7). The model's code is in
+// git history up to 93123bd5.
 // The owner reviewed the drills and swing thoughts and approved them on 18 Nov 2026 ("Looks
 // right"). Change the wording only with the owner.
 
@@ -45,20 +49,63 @@ public enum SwingDrill: String, CaseIterable, Identifiable, Sendable {
             "Hit half shots with your feet together. With no room to slide, your chest has to keep turning through the ball, which stops the club getting stuck behind you."
         }
     }
+
+    // Drafted 1 Dec 2026 (Docs/COACH_LOOP_PLAN_2026-12-01.md, change C); the owner approves the
+    // wording before it ships.
+
+    /// The harder version, once the drill is going well
+    public var progression: String {
+        switch self {
+        case .tempoTrainer: "hit balls to the beat, then alternate: three swings with the beat, two without it, keeping the same rhythm."
+        case .countIt: "count in your head, then only on the first swing of every five."
+        case .headcoverOutside: "move the headcover a little closer to the ball, then hit a longer club."
+        case .pumpDrill: "one pump instead of two, then hit balls with the same feel and no pump."
+        case .headcoverInside: "move the headcover a little closer to the ball, then hit a longer club."
+        case .feetTogether: "widen your feet a little, then hit from your normal stance with the same turn through."
+        }
+    }
+
+    /// The easier version, when the drill isn't working yet
+    public var regression: String {
+        switch self {
+        case .tempoTrainer: "the slowest speed, no ball, half swings to the beat."
+        case .countIt: "half swings with a short iron, counting out loud."
+        case .headcoverOutside: "slow half swings without a ball, then slow half swings with one."
+        case .pumpDrill: "pump without a ball, at half speed, and stop at hip height to check the club points behind you."
+        case .headcoverInside: "slow half swings without a ball, then slow half swings with one."
+        case .feetTogether: "a short iron and quarter swings."
+        }
+    }
+
+    /// What to take care with
+    public var safety: String {
+        switch self {
+        case .tempoTrainer, .countIt: "Warm up first, and stop if anything hurts."
+        case .headcoverOutside, .headcoverInside: "Use a soft headcover, never anything hard, and set it where a mishit can't send it at anyone."
+        case .pumpDrill: "Warm up first, and keep the pumps smooth rather than fast."
+        case .feetTogether: "Your balance is narrower with your feet together: keep to half speed."
+        }
+    }
+
+    /// The things this drill is for
+    public var addresses: [CoachingNote.Focus] {
+        CoachingNote.Focus.allCases.filter { SwingCoaching.drills(for: $0).contains(self) }
+    }
 }
 
 // MARK: - CoachingNote
 
 public struct CoachingNote: Equatable, Sendable {
     /// The one thing to work on, chosen from the observations in this order
-    public enum Focus: String, Equatable, Sendable {
+    public enum Focus: String, Codable, CaseIterable, Equatable, Sendable {
         /// The club was cut off by the picture's edge during the swing
         /// (`ClubInFrame.Leaving.cutOff`): nothing about its path can be said, and the thing to
         /// change is where the phone stands
         case clubLeftPicture
         /// The downswing above the shoulder line
         case overTheTop
-        /// The downswing below the shaft line
+        /// The downswing below the shaft line. Not chosen since 1 Dec 2026 (the owner: coming down
+        /// under the shaft line is not a fault); kept so a focus stored with it still reads
         case fromInside
         /// The downswing above the backswing, inside the lines or without them
         case downAboveBack
@@ -68,43 +115,30 @@ public struct CoachingNote: Equatable, Sendable {
         case keep
     }
 
-    public enum Source: String, Equatable, Sendable {
-        /// Written by Apple's on-device model from the measurements
-        case onDeviceModel
-        /// The app's own text for this observation
-        case written
-    }
-
     public let focus: Focus
     public let cause: String
     public let cue: String
     public let drills: [SwingDrill]
-    public let source: Source
 
-    public init(focus: Focus, cause: String, cue: String, drills: [SwingDrill], source: Source) {
+    public init(focus: Focus, cause: String, cue: String, drills: [SwingDrill]) {
         self.focus = focus
         self.cause = cause
         self.cue = cue
         self.drills = drills
-        self.source = source
     }
 }
 
 // MARK: - SwingCoaching
 
 public enum SwingCoaching {
-    /// The one thing to work on: over the top first, then from inside, then the downswing above
-    /// the backswing, then tempo
+    /// The one thing to work on: over the top first, then the downswing above the backswing, then
+    /// tempo. Coming down under the shaft line is not a thing to work on (1 Dec 2026).
     public static func focus(for observations: SwingObservations) -> CoachingNote.Focus {
         // Before anything about the swing: with the club cut off by the picture there is no path.
         // (A head that went to the edge and came back still has one: its checks stand.)
         if let leaving = observations.leaving, !leaving.hasPath { return .clubLeftPicture }
         // Only where the club head mostly was: a zone that held under half is not called
-        switch observations.plane?.fault {
-        case .aboveShoulderLine: return .overTheTop
-        case .belowShaftLine: return .fromInside
-        default: break
-        }
+        if observations.plane?.fault == .aboveShoulderLine { return .overTheTop }
         if observations.path?.track == .above { return .downAboveBack }
         switch observations.tempo?.band {
         case .quickBackswing: return .tempoQuick
@@ -154,13 +188,20 @@ public enum SwingCoaching {
                 + " during the swing, so the app could not follow it. Its path isn't drawn and its track wasn't checked."
             cue = "Move the phone back or lower so the whole swing fits."
         case .overTheTop:
-            cause = "The club came down above the line from the ball through your shoulder. That usually starts with the shoulders and arms pushing the club outward as the downswing begins, and it tends to send the ball left, or curving right."
+            // Reworded 5 Dec 2026 (the owner's decision D5, Docs/COACH_WORDING_2026-12-01.md §8): no source
+            // was found for the cause, and the app sees the route in the picture, not the path at impact
+            // Mirrored for a left-handed golfer (6 Dec 2026: the same words for both hands sent a
+            // left-hander's ball the wrong way; §15.3 of the golf research)
+            cause = observations.isLeftHanded
+                ? "The club came down above the line from the ball through your shoulder. If it also comes across the ball at impact, the ball starts right, curves left, or both."
+                : "The club came down above the line from the ball through your shoulder. If it also comes across the ball at impact, the ball starts left, curves right, or both."
             cue = "Start down with the hips; let the club drop."
         case .fromInside:
             cause = "The club stayed below the line from the ball through your hands on the way down, so it came at the ball from well inside. That tends to push the ball right, or hook it."
             cue = "Keep your chest turning through the ball."
         case .downAboveBack:
-            cause = "The club came down above the way it went back: the start of the downswing pushed it outward. Left alone, that becomes an over-the-top move."
+            // Reworded 5 Dec 2026 (D5): no source for "left alone, that becomes an over-the-top move"
+            cause = "The club came down above the way it went back: further out than on the way up."
             cue = "Feel the club drop behind your hands."
         case .tempoQuick:
             cause = tempoComparison(observations.tempo) + " So the backswing was quick or short, or the downswing slow to get going."
@@ -194,15 +235,17 @@ public enum SwingCoaching {
                 cue = "Keep this one."
             }
         }
-        return CoachingNote(focus: focus, cause: cause, cue: cue, drills: drills(for: focus), source: .written)
+        return CoachingNote(focus: focus, cause: cause, cue: cue, drills: drills(for: focus))
     }
 
     /// What was checked from behind and found ordinary, as a clause
     static func checkedClause(_ observations: SwingObservations) -> String {
-        switch (observations.path != nil, observations.plane != nil) {
-        case (true, true): "the club coming down on its own track, between the plane lines"
+        // Under the shaft line is said as it is: not a fault, but not "between the lines" either
+        let lines = observations.plane?.underShaftLine == true ? "under the shaft line" : "between the plane lines"
+        return switch (observations.path != nil, observations.plane != nil) {
+        case (true, true): "the club coming down on its own track, " + lines
         case (true, false): "the club coming down on its own track"
-        case (false, true): "the club coming down between the plane lines"
+        case (false, true): "the club coming down " + lines
         case (false, false): "nothing else checked"
         }
     }
@@ -220,12 +263,12 @@ public enum SwingCoaching {
 
     // MARK: - The facts in words
 
-    /// One sentence for each measurement, for the sheet and for the on-device model
+    /// One sentence for each measurement, for the sheet
     public static func facts(_ observations: SwingObservations) -> [String] {
         var lines: [String] = []
         if let tempo = observations.tempo {
             lines.append(String(
-                format: "Backswing %.2f s, downswing %.2f s: a tempo of about %@. Tour players average about 3:1.",
+                format: "Backswing %.2f s, downswing %.2f s: a tempo of about %@. A small study of tour professionals measured about 3:1.",
                 tempo.backswing, tempo.downswing, tempo.written
             ))
         }
@@ -257,12 +300,7 @@ public enum SwingCoaching {
 
     /// Why the checks from behind are missing, if they are; one sentence
     public static func missingNote(_ observations: SwingObservations) -> String? {
-        // The shoulder matters only to the plane lines. With no track either, why the track is
-        // missing is the thing to say (until 23 Nov 2026 nothing was said then).
-        let reason = observations.planeMissing == .noShoulder && observations.path == nil
-            ? observations.pathMissing ?? .noShoulder
-            : observations.planeMissing ?? observations.pathMissing
-        return switch reason {
+        switch missingReason(observations) {
         case .faceOn: "The club's track and the plane lines need a video from behind."
         case .viewUnknown: "The camera view wasn't recognised. If this was filmed from behind, touch and hold the swing on Swings and choose View › From behind."
         case .noHands: "Neither your hands nor the club's grip were found at address, so the club's track and the plane lines couldn't be measured."
@@ -272,7 +310,10 @@ public enum SwingCoaching {
             // Most often the head moved too fast to be seen in enough frames (25 Nov 2026)
             observations.path != nil
                 ? "The club head wasn't seen on enough of the way down from shoulder to hand height to check the plane lines."
-                : "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. Film at 240 frames a second, with the phone in the shade, to see more of it."
+                : "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. "
+                    + (observations.filmedAt240
+                        ? "Film with the phone in the shade, to see more of it."
+                        : "Film at 240 frames a second, with the phone in the shade, to see more of it.")
         case .clubLeftPicture:
             sentence(for: observations.leaving) + " during the swing, so "
                 + (observations.path != nil ? "the plane lines weren't checked."
@@ -280,6 +321,15 @@ public enum SwingCoaching {
                     : "its track and the plane lines weren't checked.")
         case nil: nil
         }
+    }
+
+    /// The reason `missingNote` speaks of. The shoulder matters only to the plane lines. With no
+    /// track either, why the track is missing is the thing to say (until 23 Nov 2026 nothing was
+    /// said then).
+    static func missingReason(_ observations: SwingObservations) -> SwingObservations.Missing? {
+        observations.planeMissing == .noShoulder && observations.path == nil
+            ? observations.pathMissing ?? .noShoulder
+            : observations.planeMissing ?? observations.pathMissing
     }
 
     /// That the club head went to the picture's edge and came back, where the path has a gap for

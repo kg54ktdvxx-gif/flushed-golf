@@ -62,17 +62,25 @@ enum SwingReanalysis {
         }
 
         var outcome = Outcome.analysed
+        var failure: String?
         do {
-            try await processor.processSwing(swing)
+            try await AnalysisTasks.run(swing.id) { try await processor.processSwing(swing) }
         } catch {
             AppLog.processing.error("Analysing a swing again failed: \(error.localizedDescription)")
             outcome = .failed
+            if case let .failed(reason) = AnalysisEnd.of(error, cancelled: Task.isCancelled) { failure = reason }
         }
         guard swing.isStillInLibrary else { return .gone }
         swing.isProcessing = false
         swing.processingProgress = 1
-        // Never "Failed": that marks a swing with no analysis at all, and this one has its old one
+        // Never "Failed" on a swing that keeps its old analysis; a swing with none keeps why it failed
         swing.processingStage = nil
+        let hasAnalysis = swing.analysisCache != nil || swing.clubs != nil || swing.poses != nil
+        if outcome == .analysed {
+            swing.analysisFailure = nil
+        } else if !hasAnalysis, let failure {
+            swing.analysisFailure = failure
+        }
         try? modelContext.save()
         return outcome
     }

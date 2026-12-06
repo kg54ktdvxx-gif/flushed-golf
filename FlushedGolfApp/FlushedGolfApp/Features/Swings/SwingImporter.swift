@@ -313,7 +313,9 @@ final class SwingImporter {
             try? await Task.sleep(for: .milliseconds(200))
         }
 
-        if swing.processingStage == "Failed" {
+        // Failed, not stopped: a stopped analysis (the phone locked) keeps the swing, which is
+        // finished when the app is back in front (audit A5, 1 Dec 2026)
+        if Self.isFailedImport(swing) {
             // Analysis threw (unsupported resolution or frame rate, unreadable track). The swing
             // is useless without analysis and would sit in the list, so remove it and say why.
             let reason = Self.readable(viewModel.error) ?? "The swing couldn't be analysed."
@@ -323,6 +325,12 @@ final class SwingImporter {
             return .failure(LoadFailure(message: reason + (libraryBlocked ? Self.accessHint : "")))
         }
         return .success(swing)
+    }
+
+    /// An import whose analysis failed is removed; one whose analysis was only stopped (the phone
+    /// locked) is kept and finished later (audit A5, 1 Dec 2026)
+    static func isFailedImport(_ swing: RecordedSwing) -> Bool {
+        swing.analysisFailure != nil
     }
 
     /// A long recording's swings, each cut out and imported in turn. The recording itself is not

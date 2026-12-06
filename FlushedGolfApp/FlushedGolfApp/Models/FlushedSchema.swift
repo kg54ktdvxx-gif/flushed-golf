@@ -14,6 +14,16 @@
 // the swing as it was until then, frozen in `FlushedSchemaV2.RecordedSwing`. `SchemaMigrationTests`
 // opens a store written by the app the hour before the field was added (`Fixtures/SchemaV2.store`).
 //
+// Version 4 (1 Dec 2026) adds a second type, `TrainingFocus` (Docs/COACH_LOOP_PLAN_2026-12-01.md),
+// and leaves the swing as it is, so versions 3 and 4 share the live swing class. A lightweight
+// stage adds the new table. `SchemaMigrationTests` opens a store written by the app before the
+// change (`Fixtures/SchemaV3.store`).
+//
+// Version 5 (1 Dec 2026) adds one optional field to a swing, `analysisFailure` (audit A8: a failed
+// analysis was forgotten at every launch and tried again). The swing of versions 3 and 4 is frozen
+// in `FlushedSchemaV4.RecordedSwing`. `SchemaMigrationTests` opens a store written by the app
+// before the change (`Fixtures/SchemaV4.store`).
+//
 // To change `RecordedSwing` again: copy its stored properties into a nested class of the version
 // being left, as version 2 does, add a stage, and add a fixture and a test.
 
@@ -36,7 +46,7 @@ extension ModelContainer {
     /// The app's store, at its current version. A store of an earlier version is moved to it.
     /// `url` nil is default.store in the app group's folder.
     static func flushedGolf(url: URL? = nil, inMemory: Bool = false) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: FlushedSchemaV3.self)
+        let schema = Schema(versionedSchema: FlushedSchemaV5.self)
         let configuration = if let url {
             ModelConfiguration(schema: schema, url: url)
         } else {
@@ -60,26 +70,104 @@ extension ModelContainer {
 
 nonisolated enum FlushedMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
-        [FlushedSchemaV1.self, FlushedSchemaV2.self, FlushedSchemaV3.self]
+        [FlushedSchemaV1.self, FlushedSchemaV2.self, FlushedSchemaV3.self, FlushedSchemaV4.self, FlushedSchemaV5.self]
     }
 
     /// Version 2 only removes types, which a lightweight stage does: their tables go, the swings'
     /// table is left as it is. Version 3 adds one optional field to a swing, which a lightweight
-    /// stage does too: every swing already saved has it empty.
+    /// stage does too: every swing already saved has it empty. Version 4 adds a type, which a
+    /// lightweight stage does: a new, empty table. Version 5 adds one optional field to a swing,
+    /// which a lightweight stage does: every swing already saved has it empty.
     static var stages: [MigrationStage] {
         [
             .lightweight(fromVersion: FlushedSchemaV1.self, toVersion: FlushedSchemaV2.self),
             .lightweight(fromVersion: FlushedSchemaV2.self, toVersion: FlushedSchemaV3.self),
+            .lightweight(fromVersion: FlushedSchemaV3.self, toVersion: FlushedSchemaV4.self),
+            .lightweight(fromVersion: FlushedSchemaV4.self, toVersion: FlushedSchemaV5.self),
         ]
     }
 }
 
-// MARK: - Version 3 (since 20 Nov 2026)
+// MARK: - Version 5 (since 1 Dec 2026)
 
-/// The swing with `feelCall`: the live type
+/// The swing with `analysisFailure`, and the training focus: the live types
+nonisolated enum FlushedSchemaV5: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(5, 0, 0) }
+    static var models: [any PersistentModel.Type] { [RecordedSwing.self, TrainingFocus.self] }
+}
+
+// MARK: - Version 4 (1 Dec 2026)
+
+/// The swing as in version 3, and the training focus (the live type still)
+nonisolated enum FlushedSchemaV4: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(4, 0, 0) }
+    static var models: [any PersistentModel.Type] { [RecordedSwing.self, TrainingFocus.self] }
+
+    /// A swing's stored fields from 20 Nov to 1 Dec 2026 (versions 3 and 4), kept only so a store
+    /// of either can be recognised and moved on. Don't change it.
+    @Model
+    final class RecordedSwing {
+        var id: UUID
+        var videoFileName: String = ""
+        @Attribute(.externalStorage)
+        var thumbnail: Data?
+        var frameRate: Double
+        var duration: TimeInterval
+        var resolutionWidth: Double
+        var resolutionHeight: Double
+        var fileSize: Int64
+        var codec: String
+        @Attribute(.externalStorage)
+        var poses: Data?
+        @Attribute(.externalStorage)
+        var clubs: Data?
+        @Attribute(.externalStorage)
+        var phases: Data?
+        @Attribute(.externalStorage)
+        var balls: Data?
+        @Attribute(.externalStorage)
+        var poses3D: Data?
+        @Attribute(.externalStorage)
+        var metrics: Data?
+        @Attribute(.externalStorage)
+        var analysisCache: Data?
+        @Attribute(.externalStorage)
+        var pipelineMetricsData: Data?
+        var audioImpactTimeValue: Int64?
+        var audioImpactTimeTimescale: Int32?
+        var audioImpactConfidence: Float?
+        @Attribute(.externalStorage)
+        var fusedImpactData: Data?
+        var recordedAt: Date
+        var club: String?
+        var location: String?
+        var notes: String?
+        var cameraAngle: String?
+        var isFavorite: Bool = false
+        var annotationsData: Data?
+        var previewData: Data?
+        var isSample: Bool = false
+        var feelCall: String?
+
+        init(id: UUID, frameRate: Double, duration: TimeInterval, recordedAt: Date) {
+            self.id = id
+            self.frameRate = frameRate
+            self.duration = duration
+            self.recordedAt = recordedAt
+            self.resolutionWidth = 0
+            self.resolutionHeight = 0
+            self.fileSize = 0
+            self.codec = ""
+        }
+    }
+}
+
+// MARK: - Version 3 (20 Nov to 1 Dec 2026)
+
+/// The swing with `feelCall` (frozen in version 4); no training focus
 nonisolated enum FlushedSchemaV3: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(3, 0, 0) }
-    static var models: [any PersistentModel.Type] { [RecordedSwing.self] }
+    static var models: [any PersistentModel.Type] { [FlushedSchemaV4.RecordedSwing.self] }
 }
 
 // MARK: - Version 2 (18 to 20 Nov 2026)

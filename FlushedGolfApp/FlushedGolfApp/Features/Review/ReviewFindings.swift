@@ -4,7 +4,7 @@
 // the tempo as bars, the other measurements, and the one thing to work on with its drills
 //
 // R2 of Docs/REDESIGN_PLAN_2026-11-19.md. What is measured and what is said are unchanged:
-// SwingObservations, SwingCoaching and ObservationCoach (FlushedGolfCore). The owner approved
+// SwingObservations and SwingCoaching (FlushedGolfCore). The owner approved
 // that wording on 18 Nov 2026, so every sentence here comes from there. The one new line is the
 // resting summary, which is the tempo fact cut down to its two numbers.
 
@@ -25,10 +25,13 @@ enum ReviewRest: Equatable {
     case reading
     /// The analysis has been read and holds no swing
     case noSwing
+    /// The analysis failed (`RecordedSwing.analysisFailure`, kept since 1 Dec 2026)
+    case failed
 
-    nonisolated static func state(foundSwing: Bool, isProcessing: Bool, hasReadAnalysis: Bool) -> ReviewRest {
+    nonisolated static func state(foundSwing: Bool, isProcessing: Bool, hasReadAnalysis: Bool, failed: Bool = false) -> ReviewRest {
         if foundSwing { return .findings }
         if isProcessing { return .analysing }
+        if failed { return .failed }
         return hasReadAnalysis ? .noSwing : .reading
     }
 }
@@ -40,7 +43,7 @@ enum ReviewSummary {
     /// What the swing showed, in one sentence: the measurement behind the thing to work on
     nonisolated static func finding(_ observations: SwingObservations, focus: CoachingNote.Focus) -> String {
         let facts = SwingCoaching.facts(observations)
-        let tempoLine = observations.tempo.map { "Tempo about \($0.written): \($0.verdict.lowercased()). Tour players average about 3:1." }
+        let tempoLine = observations.tempo.map { "Tempo about \($0.written): \($0.verdict.lowercased()). A small study of tour professionals measured about 3:1." }
         // `facts` holds, in order, a sentence for tempo, track and plane, each only when measured
         let trackFact: String? = observations.path == nil ? nil : facts[observations.tempo == nil ? 0 : 1]
         let planeFact: String? = observations.plane == nil ? nil : facts.last
@@ -160,24 +163,26 @@ struct ReviewSummaryRow: View {
 struct ReviewFindingsContent: View {
     let observations: SwingObservations
     let stills: ReviewStills
-    /// The sheet is above its resting height. The coaching is written then, not for every swing
-    /// that is opened.
-    let isOpen: Bool
     /// What the golfer said of the swing before seeing it ("good" or "not"); nil when not asked
     var feelCall: String?
     /// The swing itself: its frame rate, and the golfer's other swings to set it against
     var swing: RecordedSwing?
     let onOpenTempoTrainer: () -> Void
 
-    @State private var note: CoachingNote?
     @State private var againstOwn: TempoAgainstOwn?
+    /// The training focus, if one is set (Docs/COACH_LOOP_PLAN_2026-12-01.md, change A)
+    @Query(filter: #Predicate<TrainingFocus> { $0.endedAt == nil }, sort: \TrainingFocus.setAt, order: .reverse)
+    private var activeFocuses: [TrainingFocus]
+    @State private var settingFocus = false
+    @State private var confirmReplace = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.modelContext) private var modelContext
 
     /// At the accessibility text sizes things go one under another instead of side by side
     private var stacked: Bool { typeSize.isAccessibilitySize }
 
-    /// The app's own coaching: there at once, and what the on-device model's falls back to
+    /// The app's own coaching, the same for every swing since 6 Dec 2026: Apple's on-device model
+    /// no longer rewords the cause (decision M5; SwingCoaching's header)
     private var written: CoachingNote { SwingCoaching.written(for: observations) }
 
     var body: some View {
@@ -226,20 +231,16 @@ struct ReviewFindingsContent: View {
             }
 
             Label {
-                Text((note ?? written).source == .onDeviceModel
-                    ? "The cause is written for this swing by Apple Intelligence on this iPhone, from the measurements above. The swing thought and drills are the app's own."
-                    : "The app's own advice for what was measured.")
+                Text("The app's own advice for what was measured.")
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(symbol: (note ?? written).source == .onDeviceModel ? .writtenByModel : .writtenByApp)
+                Image(symbol: .writtenByApp)
             }
             .font(.footnote)
             .foregroundStyle(Design.Palette.secondText)
             .padding(.horizontal, 4)
-        }
-        .task(id: isOpen) {
-            guard isOpen, note == nil else { return }
-            note = await ObservationCoach.coach(observations)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("review.findings.advice")
         }
         .task(id: swing?.id) { againstOwn = makeAgainstOwn() }
     }
@@ -357,16 +358,18 @@ struct ReviewFindingsContent: View {
                 .font(.headline)
                 .foregroundStyle(tempo.band == .usual ? Design.Palette.accent : Design.Palette.impact)
                 .padding(.top, 4)
-            Text("Tour players average about 3:1.")
+            Text("A small study of tour professionals measured about 3:1.")
                 .font(.subheadline)
                 .foregroundStyle(Design.Palette.secondText)
         }
-        .designCard()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(
-            format: "Tempo about %@, %@. Backswing %.2f seconds, downswing %.2f seconds. Tour players average about 3 to 1.",
+            format: "Tempo about %@, %@. Backswing %.2f seconds, downswing %.2f seconds. A small study of tour professionals measured about 3 to 1.",
             SwingObservations.Tempo.spoken(tempo.ratio), tempo.verdict.lowercased(), tempo.backswing, tempo.downswing
         ))
+        // Is it a problem, under the verdict (the measurement cards, 6 Dec 2026)
+        .measurementCard(MeasurementCards.tempo(observations))
+        .designCard()
     }
 
     private func bar(_ label: String, share: CGFloat, seconds: TimeInterval, color: Color) -> some View {
@@ -412,31 +415,32 @@ struct ReviewFindingsContent: View {
     // MARK: Measured
 
     /// The measurements other than tempo, each in the app's own sentence, and why any is missing:
-    /// or, for a club head that went to the picture's edge and came back, that its path has a gap
+    /// or, for a club head that went to the picture's edge and came back, that its path has a gap.
+    /// Each with its measurement card where it has one (6 Dec 2026).
     @ViewBuilder
     private var measured: some View {
-        let others = Array(SwingCoaching.facts(observations).dropFirst(observations.tempo == nil ? 0 : 1))
+        let others = MeasurementCards.measuredLines(observations)
         // Why there is no tempo; why a check from behind is missing; and that the path has a gap
         // where the club head went to the picture's edge (not said twice: `edgeNote`)
-        let notes = [SwingCoaching.tempoNote(observations), SwingCoaching.missingNote(observations), SwingCoaching.edgeNote(observations)]
-            .compactMap(\.self)
+        let notes = MeasurementCards.notes(observations)
         if !others.isEmpty || !notes.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(others, id: \.self) { line in
+                ForEach(others) { line in
                     Label {
-                        Text(line)
+                        Text(line.text)
                             .font(.subheadline)
                             .foregroundStyle(Design.Palette.text)
                             .fixedSize(horizontal: false, vertical: true)
+                            .measurementCard(line.card)
                     } icon: {
                         Circle()
                             .fill(Design.Palette.accent)
                             .frame(width: 6, height: 6)
                     }
                 }
-                ForEach(notes, id: \.self) { missing in
+                ForEach(notes) { missing in
                     // What happened, then what to do about it (its last sentence) a step quieter
-                    let parts = ImportCards.parts(of: missing)
+                    let parts = ImportCards.parts(of: missing.text)
                     Label {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(parts.main)
@@ -450,6 +454,7 @@ struct ReviewFindingsContent: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        .measurementCard(missing.card)
                     } icon: {
                         Image(symbol: .info)
                             .foregroundStyle(Design.Palette.secondText)
@@ -463,7 +468,6 @@ struct ReviewFindingsContent: View {
     // MARK: Work on
 
     private var workCard: some View {
-        let shown = note ?? written
         let sideBySide = stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
@@ -471,33 +475,83 @@ struct ReviewFindingsContent: View {
             sideBySide {
                 still
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(shown.cue)
+                    Text(written.cue)
                         .font(.headline)
                         .foregroundStyle(Design.Palette.accent)
                         .fixedSize(horizontal: false, vertical: true)
-                    if note != nil || !isOpen {
-                        Text(shown.cause)
-                            .font(.body)
-                            .foregroundStyle(Design.Palette.text.opacity(0.85))
-                            .fixedSize(horizontal: false, vertical: true)
-                    } else {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("Writing the coaching…")
-                                .font(.subheadline)
-                                .foregroundStyle(Design.Palette.secondText)
-                        }
-                    }
+                    Text(written.cause)
+                        .font(.body)
+                        .foregroundStyle(Design.Palette.text.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                        // Nothing standing out, or a club cut off by the picture: their cards
+                        // sit here; the others beside their measurements
+                        .measurementCard(MeasurementCards.work(written))
                 }
             }
-            .padding(.bottom, shown.drills.isEmpty ? 0 : 12)
+            .padding(.bottom, written.drills.isEmpty ? 0 : 12)
 
-            ForEach(shown.drills) { drill in
+            ForEach(written.drills) { drill in
                 DesignHairline()
                 drillRow(drill)
             }
+
+            if TrainingRules.isTrainable(written.focus) {
+                DesignHairline()
+                focusRow(drill: written.drills.first)
+            }
         }
         .designCard()
+    }
+
+    /// Makes this swing's one thing to work on the training focus, or says it already is
+    @ViewBuilder
+    private func focusRow(drill: SwingDrill?) -> some View {
+        let active = activeFocuses.first
+        if active?.focus == written.focus, let active {
+            Label {
+                Text("Your focus since \(active.setAt.formatted(date: .abbreviated, time: .omitted))")
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.secondText)
+            } icon: {
+                Image(symbol: .check)
+                    .foregroundStyle(Design.Palette.accent)
+            }
+            .padding(.top, 12)
+            .accessibilityIdentifier("review.focus.current")
+        } else {
+            Button {
+                if active == nil { makeFocus(drill: drill) } else { confirmReplace = true }
+            } label: {
+                if settingFocus {
+                    ProgressView()
+                } else {
+                    Text(active == nil ? "Make This My Focus" : "Make This My Focus Instead")
+                }
+            }
+            .buttonStyle(DesignCapsuleButtonStyle(compact: true))
+            .disabled(settingFocus)
+            .padding(.top, 12)
+            .accessibilityIdentifier("review.focus.make")
+            .confirmationDialog(
+                "Replace your focus?",
+                isPresented: $confirmReplace,
+                titleVisibility: .visible
+            ) {
+                Button("Work on \(TrainingRules.title(written.focus).lowercased()) instead") { makeFocus(drill: drill) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You're working on \(active.flatMap(\.focus).map(TrainingRules.title)?.lowercased() ?? "something else"). Its sessions stay in your history.")
+            }
+        }
+    }
+
+    private func makeFocus(drill: SwingDrill?) {
+        settingFocus = true
+        let focus = written.focus
+        Task {
+            await TrainingFocusStore.set(focus, drill: drill, in: modelContext)
+            settingFocus = false
+        }
     }
 
     /// The frame that goes with the thing to work on: the top for tempo, part of the way down
@@ -529,6 +583,13 @@ struct ReviewFindingsContent: View {
                 Text(drill.title)
                     .font(.body)
                     .foregroundStyle(Design.Palette.text)
+                // A tempo drill's first line: the rhythm it trains is untested as a target
+                if let note = MeasurementCards.drillNote(drill) {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(Design.Palette.secondText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(drill.instructions)
                     .font(.footnote)
                     .foregroundStyle(Design.Palette.secondText)
@@ -544,6 +605,93 @@ struct ReviewFindingsContent: View {
         }
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
+    }
+}
+
+// MARK: - Measurement cards
+
+/// One measurement card under what it is about (Docs/Research/GolfKnowledge_2026-12/
+/// 15_MEASUREMENT_CARDS.md, the owner's wording of 6 Dec 2026): "Is it a problem?" answered and,
+/// where something wasn't measured, how to film it, both shown; what it doesn't tell you and the
+/// evidence behind "More about this". The words are FlushedGolfCore's `MeasurementCards`.
+struct MeasurementCardView: View {
+    let card: MeasurementCard
+    @State private var more = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let problem = card.problem {
+                part("Is it a problem?", problem)
+                    .accessibilityIdentifier("review.card.\(card.key.rawValue)")
+            }
+            if let film = card.film {
+                part("How to film", film)
+                    .accessibilityIdentifier("review.card.\(card.key.rawValue).film")
+            }
+            if card.hasMore {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { more.toggle() }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(more ? "Less" : "More about this")
+                        Image(symbol: .down)
+                            .font(.caption.weight(.semibold))
+                            .rotationEffect(.degrees(more ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Design.Palette.accent)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(more ? "Less about this" : "More about this")
+                .accessibilityIdentifier("review.card.\(card.key.rawValue).more")
+                if more {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(card.limits, id: \.self) { line in
+                            Text(line)
+                        }
+                        if let evidence = card.evidence {
+                            Text(evidence)
+                                .italic()
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("review.card.\(card.key.rawValue).limits")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+    }
+
+    private func part(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Design.Palette.secondText)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Design.Palette.text.opacity(0.85))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// This view with its measurement card under it, when it has one
+    func measurementCard(_ card: MeasurementCard?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            self
+            if let card {
+                MeasurementCardView(card: card)
+            }
+        }
     }
 }
 

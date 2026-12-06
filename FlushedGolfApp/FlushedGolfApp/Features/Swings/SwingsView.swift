@@ -174,9 +174,16 @@ struct SwingsView: View {
                     searchRow
                         .padding(.horizontal, Design.Space.margin)
                     filterBar
-                    if isShowingEverything { reportRow }
+                    if isShowingEverything {
+                        FocusRow(refresh: focusRefresh)
+                            .padding(.horizontal, Design.Space.margin)
+                        reportRow
+                    }
                     ForEach(sessions) { session in
-                        SessionCard(session: session, starredOnly: filter == .starred, asRows: showsRows) { tile in
+                        SessionCard(
+                            session: session, starredOnly: filter == .starred, asRows: showsRows,
+                            selectAll: isSelecting ? selectAll(of: session.tiles.map(\.swing.id)) : nil
+                        ) { tile in
                             tileView(tile)
                         }
                         .padding(.horizontal, Design.Space.margin)
@@ -197,8 +204,16 @@ struct SwingsView: View {
 
     @ToolbarContentBuilder
     /// Settings at the top right (Done takes its place while selecting), and + to import at the left
+    /// (Select All while selecting)
     private var toolbar: some ToolbarContent {
-        if !isSelecting {
+        if isSelecting {
+            ToolbarItem(placement: .topBarLeading) {
+                let everything = selectAll(of: sessions.flatMap { $0.tiles.map(\.swing.id) })
+                Button(everything.allPicked ? "Deselect All" : "Select All", action: everything.toggle)
+                    .tint(Design.Palette.text)
+                    .accessibilityIdentifier("library.selectAll")
+            }
+        } else {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
                     navigation.isChoosingImport = true
@@ -314,6 +329,12 @@ struct SwingsView: View {
         }
     }
 
+    /// Changes when a swing is added, removed or finishes its analysis, so the focus row's
+    /// figures are worked out again
+    private var focusRefresh: Int {
+        swings.count &* 31 &+ swings.filter(\.isProcessing).count &* 7 &+ swings.filter { $0.previewData != nil }.count
+    }
+
     /// The golfer's week and tempo, one tap from home. It was the Progress tab until 20 Nov 2026.
     private var reportRow: some View {
         Button {
@@ -392,6 +413,21 @@ struct SwingsView: View {
 
     private var selectionTitle: String {
         selection.isEmpty ? "Select Swings" : "\(selection.count) Selected"
+    }
+
+    /// Picks all of `ids`, or unpicks them when every one is picked already (users' request,
+    /// 5 Dec 2026: deleting a group of swings should be easier). Only the swings shown: with a
+    /// chip or a search on, the rest stay as they were.
+    private func selectAll(of ids: [UUID]) -> (allPicked: Bool, toggle: () -> Void) {
+        let allPicked = !ids.isEmpty && ids.allSatisfy(selection.contains)
+        return (allPicked, {
+            if allPicked {
+                selection.subtract(ids)
+            } else {
+                selection.formUnion(ids)
+            }
+            UISelectionFeedbackGenerator().selectionChanged()
+        })
     }
 
     private var picked: [RecordedSwing] {

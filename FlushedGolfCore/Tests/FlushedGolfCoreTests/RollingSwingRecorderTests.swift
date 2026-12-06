@@ -424,6 +424,37 @@ final class RollingSwingRecorderTests: XCTestCase {
 
     // MARK: A swing
 
+    /// Two stops at once (the session ending while the swing is being saved) both get the one
+    /// file, finished once, and it plays (audit A6, 1 Dec 2026). Until then the second finished
+    /// the writer again and the first could get an error instead of its file.
+    func testTwoStopsAtOnceShareTheOneFile() async throws {
+        let pool = try SmallPool(width: width, height: height)
+        let recorder = RollingSwingRecorder(configuration: shortLeadIn)
+        let url = temporaryMovie()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        recorder.arm()
+        await film(0 ..< 480, with: recorder, pool: pool)
+        try await Task.sleep(for: .milliseconds(200))
+        try recorder.start(to: url, includesSound: false)
+        await film(480 ..< 720, with: recorder, pool: pool)
+
+        async let first = recorder.stop()
+        async let second = recorder.stop()
+        let (a, b) = try await (first, second)
+        XCTAssertEqual(a, url)
+        XCTAssertEqual(b, url)
+        XCTAssertFalse(recorder.isRecording)
+        let times = try await decodedFrameTimes(of: url)
+        XCTAssertFalse(times.isEmpty, "the file plays")
+
+        // Once it is finished, another stop has nothing to stop
+        do {
+            _ = try await recorder.stop()
+            XCTFail("nothing was recording")
+        } catch {}
+    }
+
     /// Three seconds waiting, then a one-second swing: the file has the swing and the lead-in
     /// before it, every frame decodes, and it stands upright.
     func testASwingIsSavedWithItsLeadIn() async throws {

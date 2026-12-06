@@ -150,6 +150,60 @@ final class FlushedGolfUITests: XCTestCase {
         XCTAssertFalse(swings.tempoRow.exists, "and no row on Swings")
     }
 
+    /// A training focus set in Settings shows as "Working on" on Swings, opens its own screen
+    /// with what makes a rep count, and stops from there (Docs/COACH_LOOP_PLAN_2026-12-01.md).
+    /// Skipped with an empty library, where Swings shows neither the row nor Report Card.
+    func testAFocusIsSetShownAndStopped() throws {
+        guard LibraryTiles.first(app, timeout: 10) != nil else { throw XCTSkip("Needs a swing in the library") }
+        let swings = SwingsPage(app: app)
+        swings.settingsButton.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let focusRow = app.buttons["settings.focus"]
+        XCTAssertTrue(focusRow.waitForExistence(timeout: 5))
+        focusRow.tap()
+        let choice = app.buttons["focus.choice.tempoQuick"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        // Set once the baseline is worked out; the choices are off until then
+        XCTAssertTrue(app.buttons["focus.choice.overTheTop"].waitForExistence(timeout: 5))
+        var waited = 0.0
+        while !app.buttons["focus.choice.overTheTop"].isEnabled, waited < 90 {
+            Thread.sleep(forTimeInterval: 0.5)
+            waited += 0.5
+        }
+        XCTAssertTrue(app.buttons["focus.choice.overTheTop"].isEnabled, "the focus was set")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(focusRow.label.contains("A smoother backswing"), "Settings names the focus: \(focusRow.label)")
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+
+        let row = app.buttons["focus.row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Swings says what is being worked on")
+        XCTAssertTrue(row.label.contains("Working on: a smoother backswing"), row.label)
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("focus-row.png"))
+        }
+        row.tap()
+        XCTAssertTrue(app.staticTexts["A smoother backswing"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "A rep counts when its tempo is in the app's own range")).firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["focus.next"].waitForExistence(timeout: 30), "the next step is given")
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("focus-detail.png"))
+        }
+        let stop = app.buttons["focus.stop"]
+        var swipes = 0
+        while !stop.isHittable, swipes < 4 {
+            app.swipeUp()
+            swipes += 1
+        }
+        stop.tap()
+        let confirm = app.buttons["Stop"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(swings.navigationBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "no focus, no row")
+    }
+
     /// Swings › Select, two swings, Compare: both side by side with their labels, and back
     /// (stage 5, 18 Nov 2026). Skipped when the library has fewer than two swings.
     func testCompareTwoFromSelect() throws {
@@ -180,6 +234,31 @@ final class FlushedGolfUITests: XCTestCase {
         swings.settingsButton.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.switches["settings.voicePrompts"].exists)
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        XCTAssertTrue(swings.navigationBar.waitForExistence(timeout: 5))
+    }
+
+    /// Settings › Help › Reading the Lines says what each line on a swing is (the owner, 1 Dec 2026)
+    func testTheLinesAreExplainedInSettings() {
+        let swings = SwingsPage(app: app)
+        XCTAssertTrue(swings.settingsButton.waitForExistence(timeout: 10))
+        swings.settingsButton.tap()
+        let guide = app.buttons["settings.linesGuide"]
+        var swipes = 0
+        while !guide.isHittable, swipes < 5 {
+            app.swipeUp()
+            swipes += 1
+        }
+        guide.tap()
+        XCTAssertTrue(app.navigationBars["Reading the Lines"].waitForExistence(timeout: 5))
+        for title in ["Dashed: shaft at address", "Dotted: shoulders", "Solid white: your body", "Coloured: the club head"] {
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists, title)
+        }
+        XCTAssertTrue(app.staticTexts["Coming down between the lines, or under the dashed one, isn't a fault."].exists, "under the shaft line is not called a fault (1 Dec 2026)")
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("lines-guide.png"))
+        }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
         app.navigationBars["Settings"].buttons["sheet.close"].tap()
         XCTAssertTrue(swings.navigationBar.waitForExistence(timeout: 5))
     }
@@ -813,11 +892,183 @@ final class NewReviewScreenUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 5), .completed, "the video shrinks as the sheet rises")
         XCTAssertLessThanOrEqual(video.frame.maxY, title.frame.minY, "the whole video stays above the findings")
         XCTAssertEqual(video.frame.midX, screen.midX, accuracy: 2, "and centred")
+        // The advice is the app's own, there at once: Apple's model no longer rewords it (M5, 6 Dec 2026)
+        let advice = app.descendants(matching: .any)["review.findings.advice"]
+        XCTAssertTrue(advice.waitForExistence(timeout: 5))
+        XCTAssertTrue(advice.label.contains("The app's own advice"), advice.label)
+        XCTAssertFalse(app.staticTexts["Writing the coaching…"].exists, "nothing waits on a model")
+
+        // The measurement cards (the owner's wording, 6 Dec 2026): every swing found has one, for
+        // its tempo or for nothing standing out. More about it opens behind a tap.
+        let more = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'review.card.' AND identifier ENDSWITH '.more'")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "a measurement card under what it is about")
+        let key = String(more.identifier.dropFirst("review.card.".count).dropLast(".more".count))
+        var swipes = 0
+        while !more.isHittable, swipes < 6 {
+            app.swipeUp()
+            swipes += 1
+        }
+        more.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["review.card.\(key).limits"].waitForExistence(timeout: 5),
+            "More about this shows what it doesn't tell you"
+        )
+        let back = app.buttons["review.back"]
+        var downs = 0
+        while !back.isHittable, downs < 8 {
+            app.swipeDown()
+            downs += 1
+        }
 
         // Back leaves nothing behind on Swings
-        app.buttons["review.back"].tap()
+        back.tap()
         XCTAssertTrue(LibraryTiles.homeIsBack(app), "back on Swings, with the tab bar")
         XCTAssertFalse(app.buttons["review.play"].waitForExistence(timeout: 2), "the sheet goes with the screen")
+    }
+}
+
+// MARK: - ReviewFocusUITests
+
+/// A swing's "one thing to work on" becomes the training focus from its own card
+/// (Docs/COACH_LOOP_PLAN_2026-12-01.md, change A). Opens each swing with a tempo in turn until one
+/// has a figure to train; skipped when the library is empty or none has one (every swing "keep
+/// this one"). Until 6 Dec 2026 it opened only the first, and skipped on the simulator's fixture,
+/// whose first swing has nothing to train.
+final class ReviewFocusUITests: XCTestCase {
+    func testASwingsThingToWorkOnBecomesTheFocus() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        guard LibraryTiles.first(app, timeout: 10) != nil else { throw XCTSkip("Needs a swing in the library") }
+        // No focus to begin with (a run that failed may have left one)
+        func clearFocus() {
+            app.navigationBars["Swings"].buttons["Settings"].tap()
+            app.buttons["settings.focus"].tap()
+            app.buttons["focus.choice.none"].tap()
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        }
+        clearFocus()
+        XCTAssertTrue(app.buttons["focus.row"].waitForNonExistence(timeout: 5))
+
+        // The sheet down again, so the screen's Back is reachable
+        let back = app.buttons["review.back"]
+        func goBack() {
+            var downs = 0
+            while !back.isHittable, downs < 8 {
+                app.swipeDown()
+                downs += 1
+            }
+            back.tap()
+            XCTAssertTrue(LibraryTiles.homeIsBack(app))
+        }
+
+        // The swings with a tempo, by label: a swing with no swing found has nothing to work on
+        let withTempo = NSPredicate(format: "label BEGINSWITH 'Swing ' AND label CONTAINS 'tempo'")
+        let labels = app.buttons.matching(withTempo).allElementsBoundByIndex.map { $0.label }
+        let make = app.buttons["review.focus.make"]
+        var found = false
+        for label in labels.prefix(6) {
+            let tile = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+            guard tile.waitForExistence(timeout: 5) else { continue }
+            LibraryTiles.tap(tile, in: app)
+            let summary = app.buttons["review.summary"]
+            XCTAssertTrue(summary.waitForExistence(timeout: 600))
+            summary.tap()
+            XCTAssertTrue(app.staticTexts["review.findings.title"].waitForExistence(timeout: 5))
+            var swipes = 0
+            while !make.exists || !make.isHittable, swipes < 6 {
+                app.swipeUp()
+                swipes += 1
+            }
+            if make.exists {
+                found = true
+                break
+            }
+            goBack()
+        }
+        guard found else { throw XCTSkip("No swing in the library has something to train (all \"keep this one\")") }
+        make.tap()
+        // Asks first if another focus is set
+        let instead = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work on'")).firstMatch
+        if instead.waitForExistence(timeout: 2) { instead.tap() }
+        XCTAssertTrue(app.descendants(matching: .any)["review.focus.current"].waitForExistence(timeout: 60), "the card says it is the focus now")
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("review-focus.png"))
+        }
+        goBack()
+
+        // Swings says so, and the focus is cleared again in Settings
+        XCTAssertTrue(app.buttons["focus.row"].waitForExistence(timeout: 10))
+        clearFocus()
+        XCTAssertTrue(app.buttons["focus.row"].waitForNonExistence(timeout: 5))
+    }
+}
+
+// MARK: - StrobeEffectUITests
+
+/// Strobe Effect (the owner, 2 Dec 2026): a tool in the review for swings filmed at 240 fps that
+/// draws each club head as the swing plays, and an option in Share. Opens the first swing, which
+/// on the test simulator is filmed at 240 fps; skipped when the library is empty.
+final class StrobeEffectUITests: XCTestCase {
+    func testStrobeEffectIsATool240fpsSwingsCanShare() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        guard let tile = LibraryTiles.first(app, timeout: 10) else { throw XCTSkip("Needs a swing in the library") }
+        LibraryTiles.tap(tile, in: app)
+        XCTAssertTrue(app.buttons["review.summary"].waitForExistence(timeout: 600))
+        // The tools step aside while the swing plays: stop it first
+        if app.buttons["Pause"].exists { app.buttons["review.play"].tap() }
+        let tool = app.buttons["review.tool.strobe"]
+        guard tool.waitForExistence(timeout: 5) else {
+            throw XCTSkip("The first swing is not filmed at 240 fps, so it has no Strobe Effect")
+        }
+        XCTAssertEqual(tool.value as? String, "Off")
+        // Playback may start just after the check above: stop it again and wait for the rail
+        for _ in 0 ..< 20 where !tool.isHittable {
+            if app.buttons["Pause"].exists { app.buttons["review.play"].tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        tool.tap()
+        XCTAssertEqual(tool.value as? String, "On")
+        // Made in the background: the label says so meanwhile
+        let ready = NSPredicate(format: "label CONTAINS 'Strobe Effect'")
+        var waited = 0.0
+        while !ready.evaluate(with: tool), waited < 90 {
+            Thread.sleep(forTimeInterval: 0.5)
+            waited += 0.5
+        }
+        XCTAssertTrue(ready.evaluate(with: tool), "the heads were made: \(tool.label)")
+        XCTAssertEqual(tool.value as? String, "On", "still on once made")
+        // Played through, the heads build up and stay; the tools come back when it stops
+        app.buttons["review.play"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 6)
+        if app.buttons["Pause"].exists { app.buttons["review.play"].tap() }
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("strobe-review.png"))
+        }
+        // Share offers it, already on
+        app.buttons["review.share"].firstMatch.tap()
+        let row = app.switches["Strobe Effect"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Share offers Strobe Effect for a 240 fps swing")
+        XCTAssertEqual(row.value as? String, "1", "on, as it is in the review")
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("strobe-share.png"))
+        }
+        // One or the other, never both (the owner, 2 Dec 2026)
+        let path = app.switches["Club Path"]
+        XCTAssertTrue(path.exists)
+        XCTAssertEqual(path.value as? String, "0", "the path is off while the heads are shared")
+        guard path.isEnabled else { return }
+        path.switches.firstMatch.tap()
+        XCTAssertEqual(path.value as? String, "1")
+        XCTAssertEqual(row.value as? String, "0", "turning the path on turns the heads off")
+        row.switches.firstMatch.tap()
+        XCTAssertEqual(row.value as? String, "1")
+        XCTAssertEqual(path.value as? String, "0", "and the other way round")
     }
 }
 
@@ -1011,7 +1262,7 @@ final class CompareAndShareUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["Share"].buttons["Done"].exists, "no Done standing alone")
         XCTAssertTrue(app.buttons["share.save"].exists, "Save to Photos")
         XCTAssertTrue(app.buttons["share.share"].exists, "Share…")
-        for name in ["Club Path", "Body", "Flushed Golf Name"] {
+        for name in ["Club Path", "Body", "Flushed Golf Logo"] {
             XCTAssertTrue(app.switches[name].exists, "\(name) has a switch")
         }
         shot("1_share")
@@ -1627,6 +1878,98 @@ final class FilmUITests: XCTestCase {
         XCTAssertEqual(LibraryTiles.all(app).map { $0.label }, before, "the library is as it was")
     }
 
+    /// With a training focus set, a filmed swing is judged as a rep once it is analysed, and the
+    /// session goes on while it is (Docs/COACH_LOOP_PLAN_2026-12-01.md, change B). The simulator
+    /// can't see the body, so the verdict isn't asked: the film log's "rep against" line is read
+    /// on the Mac. The swing and the focus are removed at the end.
+    func testAFilmedSwingIsJudgedAgainstTheFocus() throws {
+        continueAfterFailure = false
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let clip = root.appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.mov")
+        let looks = root.appendingPathComponent("TestResults/live-replay/tracks/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.csv")
+        guard FileManager.default.fileExists(atPath: clip.path), FileManager.default.fileExists(atPath: looks.path) else {
+            throw XCTSkip("The 17 Nov range clip or its saved looks are not on this Mac (they are kept outside git)")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--fake-camera", "--film-from", clip.path, "--film-speed", "0.25", "--film-looks", looks.path, "-eco_mode", "NO"]
+        app.launch()
+
+        // The focus first, in Settings
+        let settings = app.navigationBars["Swings"].buttons["Settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        app.buttons["settings.focus"].tap()
+        app.buttons["focus.choice.tempoQuick"].tap()
+        var waited = 0.0
+        while !app.buttons["focus.choice.overTheTop"].isEnabled, waited < 90 {
+            Thread.sleep(forTimeInterval: 0.5)
+            waited += 0.5
+        }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        _ = LibraryTiles.own(app).firstMatch.waitForExistence(timeout: 5)
+        let before = LibraryTiles.all(app).map { $0.label }
+
+        let film = app.tabBars.buttons["Film"]
+        XCTAssertTrue(film.waitForExistence(timeout: 5))
+        film.tap()
+        let start = app.buttons["practice.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let end = app.buttons["practice.endSession"]
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        let yes = app.buttons["practice.call.good"]
+        guard yes.waitForExistence(timeout: 300) else {
+            end.tap()
+            app.alerts.buttons["End Session"].tap()
+            return XCTFail("No swing was noticed and saved")
+        }
+        yes.tap()
+        if app.buttons["practice.replay.close"].waitForExistence(timeout: 10) { app.buttons["practice.replay.close"].tap() }
+        // The session stays open while the swing is analysed, so its rep is judged and said
+        Thread.sleep(forTimeInterval: 150)
+        end.tap()
+        XCTAssertTrue(app.alerts["End the Session?"].waitForExistence(timeout: 5))
+        app.alerts.buttons["End Session"].tap()
+        if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            Thread.sleep(forTimeInterval: 1)
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("focus-session-end.png"))
+        }
+        let close = app.buttons["Close camera"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
+        XCTAssertTrue(LibraryTiles.homeIsBack(app))
+
+        // Leave the library and the focus as they were
+        let newest = LibraryTiles.own(app).firstMatch
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        if newest.label.contains("called good"), !before.contains(newest.label) {
+            app.buttons["library.select"].tap()
+            newest.tap()
+            app.buttons["library.deleteSelected"].tap()
+            let confirm = app.buttons["Delete swing"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            confirm.tap()
+            XCTAssertTrue(LibraryTiles.homeIsBack(app))
+        } else {
+            XCTFail("The filmed swing is not the first row (\(newest.label)): remove it by hand")
+        }
+        let row = app.buttons["focus.row"]
+        if row.waitForExistence(timeout: 5) {
+            row.tap()
+            let stop = app.buttons["focus.stop"]
+            var swipes = 0
+            while !stop.isHittable, swipes < 4 {
+                app.swipeUp()
+                swipes += 1
+            }
+            stop.tap()
+            app.buttons["Stop"].tap()
+        }
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
     /// "Check With a Practice Swing": the first swing is filmed and analysed, the phone says
     /// whether the club stayed in the picture, and that swing is not kept. A range clip stands in
     /// for the camera, as in `testARealSwingIsFilmedSavedAndAnalysed`.
@@ -1928,5 +2271,104 @@ final class LibraryScrollUITests: XCTestCase {
             app.swipeDown(velocity: .fast)
             app.swipeDown(velocity: .fast)
         }
+    }
+}
+
+// MARK: - ReviewSoundNumberAndSelectAllUITests
+
+/// Three things users asked for when reviewing (5 Dec 2026): the clips' sound on or off for every
+/// swing, which swing is on show, and picking a group of swings at once. Nothing is kept: the sound
+/// is put back as it was and nothing is deleted. Skipped with fewer than two swings in the library.
+final class ReviewSoundNumberAndSelectAllUITests: XCTestCase {
+    /// With `UX_TOUR_DIR` set, a screenshot; with `UX_TEXT_SIZE` (a content size category), that text size
+    private func snapshot(_ app: XCUIApplication, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] else { return }
+        Thread.sleep(forTimeInterval: 1)
+        try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+    }
+
+    private func launch() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        if let size = ProcessInfo.processInfo.environment["UX_TEXT_SIZE"] {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        }
+        app.launch()
+        return app
+    }
+
+    private func stopPlaying(_ app: XCUIApplication, until tool: XCUIElement) {
+        // The tools step aside while the swing plays
+        for _ in 0 ..< 20 where !tool.isHittable {
+            if app.buttons["Pause"].exists { app.buttons["review.play"].tap() }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+    }
+
+    func testSoundIsOneSettingAndTheSwingNumberShows() throws {
+        continueAfterFailure = false
+        let app = launch()
+        guard let tile = LibraryTiles.first(app, timeout: 10) else { throw XCTSkip("Needs two swings in the library") }
+        LibraryTiles.tap(tile, in: app)
+        XCTAssertTrue(app.buttons["review.play"].waitForExistence(timeout: 600))
+        let video = app.buttons["review.video"]
+        XCTAssertTrue(video.waitForExistence(timeout: 30))
+
+        // The number at the top is the one the Swings list gives the swing ("Swing 3 · Today 18:39")
+        let number = app.descendants(matching: .any)["review.swingNumber"]
+        XCTAssertTrue(number.waitForExistence(timeout: 10), "the swing's number is shown")
+        XCTAssertTrue(video.label.contains(number.label + " ·"), "\(number.label) is the swing on show: \(video.label)")
+
+        let sound = app.buttons["review.tool.sound"]
+        XCTAssertTrue(sound.waitForExistence(timeout: 10))
+        stopPlaying(app, until: sound)
+        let wasOn = sound.value as? String == "On"
+        if !wasOn { sound.tap() }
+        XCTAssertEqual(sound.value as? String, "On")
+        sound.tap()
+        XCTAssertEqual(sound.value as? String, "Off", "the tool turns the sound off")
+        snapshot(app, "review-sound-off")
+
+        // Another swing, by a swipe across the picture: the sound stays off, and the number follows
+        let before = video.label
+        func drag(from: CGFloat, to: CGFloat) {
+            video.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: video.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.47)), withVelocity: 600, thenHoldForDuration: 0)
+            sleep(2)
+        }
+        drag(from: 0.6, to: 0.1)
+        if video.label == before { drag(from: 0.3, to: 0.85) }
+        XCTAssertTrue(app.buttons["review.back"].waitForExistence(timeout: 10))
+        XCTAssertNotEqual(video.label, before, "the swipe opened another swing")
+        XCTAssertTrue(number.waitForExistence(timeout: 10))
+        XCTAssertTrue(video.label.contains(number.label + " ·"), "the number follows the swipe: \(number.label), \(video.label)")
+        stopPlaying(app, until: sound)
+        XCTAssertEqual(sound.value as? String, "Off", "one setting for every swing")
+        if wasOn { sound.tap() }
+    }
+
+    func testSelectAllPicksASessionAndEverything() throws {
+        continueAfterFailure = false
+        let app = launch()
+        guard LibraryTiles.first(app, timeout: 10) != nil else { throw XCTSkip("Needs a swing in the library") }
+        app.buttons["library.select"].firstMatch.tap()
+        let session = app.buttons["session.selectAll"].firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 5), "each session offers Select All while selecting")
+        XCTAssertEqual(session.label, "Select All")
+        session.tap()
+        XCTAssertEqual(session.label, "Deselect All", "the session's swings are all picked")
+        XCTAssertTrue(app.navigationBars.staticTexts.containing(NSPredicate(format: "label ENDSWITH ' Selected'")).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["library.deleteSelected"].isEnabled, "and can be deleted together")
+        snapshot(app, "swings-session-selected")
+
+        let everything = app.buttons["library.selectAll"]
+        XCTAssertTrue(everything.exists)
+        if everything.label == "Select All" { everything.tap() }
+        XCTAssertEqual(everything.label, "Deselect All", "every swing shown is picked")
+        everything.tap()
+        XCTAssertEqual(everything.label, "Select All")
+        XCTAssertEqual(session.label, "Select All", "and unpicked")
+        XCTAssertTrue(app.navigationBars.staticTexts["Select Swings"].waitForExistence(timeout: 3))
+        app.buttons["library.select"].firstMatch.tap()
     }
 }

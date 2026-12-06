@@ -1,3 +1,4 @@
+import AVFoundation
 @testable import FlushedGolf
 import FlushedGolfCore
 import SwiftUI
@@ -246,6 +247,15 @@ final class ExportAuditTests: XCTestCase {
         config.quality = .medium
         // `EXPORT_AUDIT_PLANE=1`: with the plane lines from behind, as the review shows them
         config.includePlaneLines = environment["EXPORT_AUDIT_PLANE"] == "1"
+        // `EXPORT_AUDIT_STROBE=1`: with the Strobe Effect's heads, made as the review makes them
+        if environment["EXPORT_AUDIT_STROBE"] == "1" {
+            let source = URL(fileURLWithPath: video)
+            let track = try await AVURLAsset(url: source).loadTracks(withMediaType: .video).first
+            let frameRate = try await Double(track?.load(.nominalFrameRate) ?? 0)
+            config.strobe = await ReviewStrobe().prepare(videoURL: source, frameRate: frameRate, analysis: result)
+            print("EXPORT_AUDIT_STROBE_HEADS \(config.strobe?.sprites.count ?? -1)")
+            XCTAssertNotNil(config.strobe, "the heads were made")
+        }
         let started = Date.now
         defer { print("EXPORT_AUDIT_SECONDS \(String(format: "%.2f", Date.now.timeIntervalSince(started)))") }
         let exported = try await SwingExportService().exportVideo(

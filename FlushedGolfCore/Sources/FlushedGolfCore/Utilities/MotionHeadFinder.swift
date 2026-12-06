@@ -64,6 +64,17 @@ public struct MotionHeadFinder: Sendable {
         public var perFrame = 6
         /// Nearer the hands than this is the hands
         public var nearHands = 0.22
+        /// The detector's point is the club's far end (2 Dec 2026). A sure detector head with a
+        /// head-like moving place this much denser or more, within `farEndAngle` degrees of the line
+        /// from the hands through it and at least `farEndFurther` club lengths further out, is on
+        /// the shaft: the blurred head has swung on and its mark slid down the shaft. Measured on
+        /// the 83 analysed clips and the driver swing of 2 Dec, judged on frames
+        /// (TestResults/seen-only-path-2026-12-02, beyond.py): the four runs of three frames or
+        /// more were all this; of the single frames, two of the moving places were not the head
+        /// (a curtain, a roof beam), which the path must then reject on its own.
+        public var farEndDensity = 0.8
+        public var farEndAngle = 5.0
+        public var farEndFurther = 0.15
         /// Degrees either side of the line to the hands a shaft may leave the head
         public var shaftCone = 25.0
         /// The detector's point is the club's far end, so the motion head is too
@@ -598,6 +609,25 @@ public struct MotionHeadFinder: Sendable {
         }
     }
 
+    // MARK: - The club's far end
+
+    /// Whether the detector's head is on the shaft: a head-like place lies further out along the
+    /// line from the hands through it (`farEndDensity`, `farEndAngle`, `farEndFurther`).
+    /// Positions in the finder's pixels.
+    public func isOnTheShaft(head: CGPoint, hand: CGPoint, candidates: [Candidate]) -> Bool {
+        let toHead = hypot(Double(head.x - hand.x), Double(head.y - hand.y))
+        guard toHead > 0 else { return false }
+        let headAngle = atan2(Double(head.y - hand.y), Double(head.x - hand.x))
+        return candidates.contains { candidate in
+            guard candidate.density >= configuration.farEndDensity else { return false }
+            let out = hypot(Double(candidate.position.x - hand.x), Double(candidate.position.y - hand.y))
+            guard out - toHead >= configuration.farEndFurther * clubLength else { return false }
+            var apart = abs(atan2(Double(candidate.position.y - hand.y), Double(candidate.position.x - hand.x)) - headAngle)
+            if apart > .pi { apart = 2 * .pi - apart }
+            return apart * 180 / .pi <= configuration.farEndAngle
+        }
+    }
+
     // MARK: - The path
 
     /// The path through the candidates.
@@ -609,10 +639,14 @@ public struct MotionHeadFinder: Sendable {
     ///     Heads one frame outside `frames` are used for the path's direction at its ends.
     ///   - alternates: The detector's other proposals on a frame, the most confident first, each
     ///     with its `support` (one not measured counts as not changing)
+    ///   - onTheShaft: Frames whose detector head is on the shaft (`isOnTheShaft`): never sure,
+    ///     never a node of the path, and dropped
     public func track(
-        frames: ClosedRange<Int>, candidates: [Int: [Candidate]], heads: [Int: Head], alternates: [Int: [Head]] = [:]
+        frames: ClosedRange<Int>, candidates: [Int: [Candidate]], heads allHeads: [Int: Head], alternates: [Int: [Head]] = [:],
+        onTheShaft: Set<Int> = []
     ) -> Path {
         var path = Path()
+        let heads = allHeads.filter { !onTheShaft.contains($0.key) }
         let stays = persistence(of: candidates)
         let sure = anchors(heads)
         path.sure = sure.filter { frames.contains($0) }
@@ -726,6 +760,8 @@ public struct MotionHeadFinder: Sendable {
                 path.contradicted.insert(frame)
             }
         }
+        // A head on the shaft is not the club, whatever the path did there
+        path.contradicted.formUnion(onTheShaft.filter { frames.contains($0) && allHeads[$0] != nil })
         return path
     }
 

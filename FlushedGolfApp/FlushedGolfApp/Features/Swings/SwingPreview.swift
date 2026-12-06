@@ -36,7 +36,13 @@ struct SwingPreview: Codable, Equatable, Sendable {
     /// 11: the review's own path (`ClubPath.build`: each point timed to its frame on screen, so
     /// the speeds and colours match), thinned by shape not by index, keeping the top and impact
     /// (the owner, 29 Nov 2026: "the preview image is different than the one in the video")
-    static let currentVersion = 11
+    /// 12: what the swing measured for a training focus (`measure`; Docs/COACH_LOOP_PLAN_2026-12-01.md)
+    /// 13: coming down under the shaft line is a fact, not "from inside" to work on (the owner,
+    /// 1 Dec 2026; Docs/PLANE_LINES_REVIEW_2026-12-01.md)
+    /// 14: the findings' wording after the golf research (the owner's decisions D5 and D6, 5 Dec
+    /// 2026; Docs/COACH_WORDING_2026-12-01.md §8)
+    /// 15: over the top's directions mirrored for a left-handed golfer (6 Dec 2026)
+    static let currentVersion = 15
     /// Plenty for a tile; keeps the saved preview to a few kilobytes
     static let maximumPoints = 120
 
@@ -68,6 +74,9 @@ struct SwingPreview: Codable, Equatable, Sendable {
     /// When the club started back, seconds: the tile's picture is taken there, at the address
     /// (29 Nov 2026; it was 0.5 s into the clip, often before the golfer was set)
     var addressTime: Double?
+    /// What the swing measured that a training focus is judged on (`TrainingRules.judge`); nil
+    /// with no swing found
+    var measure: RepMeasure?
 
     /// Builds the preview from a swing's saved analysis. Prefers the full analysis result, and falls
     /// back to the separate club array that older swings saved. `aspect` is the displayed
@@ -126,12 +135,14 @@ struct SwingPreview: Codable, Equatable, Sendable {
             end: clubSwing.map { $0.impact.time + StudioMetricsStrip.trackedTail }
         )
 
-        let words = clubSwing.flatMap { swing in
-            findings(
+        // Measured once: the tile's two lines and the training focus's figures come from the same
+        let observations = clubSwing.flatMap { swing in
+            Self.observations(
                 swing: swing, frames: frames, trail: trail.map { ($0.frameIndex, $0.point, $0.afterGap, $0.isDrawn ? nil : $0.source.isSeen) }, view: cameraView, fps: fps, aspect: aspect,
                 isLeftHanded: isLeftHanded, club: club.flatMap(SimplifiedClubCategory.init(rawValue:)), leaving: leaving
             )
         }
+        let words = observations.flatMap(Self.words)
 
         let keptFrames = kept.map { trail[$0].frameIndex }
         return SwingPreview(
@@ -145,7 +156,8 @@ struct SwingPreview: Codable, Equatable, Sendable {
             finding: words?.finding,
             action: words?.action,
             club: club,
-            addressTime: clubSwing?.takeaway.time
+            addressTime: clubSwing?.takeaway.time,
+            measure: observations.map(RepMeasure.init)
         )
     }
 
@@ -166,6 +178,11 @@ struct SwingPreview: Codable, Equatable, Sendable {
             swing: swing, frames: frames, trail: trail, view: view, fps: fps, aspect: aspect,
             isLeftHanded: isLeftHanded, club: club, leaving: leaving
         ) else { return nil }
+        return words(observations)
+    }
+
+    /// The swing screen's two lines for these observations
+    static func words(_ observations: SwingObservations) -> (finding: String, action: String)? {
         let written = SwingCoaching.written(for: observations)
         let finding = ReviewSummary.finding(observations, focus: written.focus)
         guard !finding.isEmpty else { return nil }
@@ -215,7 +232,8 @@ struct SwingPreview: Codable, Equatable, Sendable {
             grip = CGPoint(x: xs[xs.count / 2], y: ys[ys.count / 2])
         }
         return SwingObservations.measure(
-            swing: swing, path: path, shoulder: shoulder, addressGrip: grip, view: view, aspect: aspect, club: club, leaving: leaving
+            swing: swing, path: path, shoulder: shoulder, addressGrip: grip, view: view, aspect: aspect, club: club, leaving: leaving,
+            isLeftHanded: isLeftHanded
         )
     }
 

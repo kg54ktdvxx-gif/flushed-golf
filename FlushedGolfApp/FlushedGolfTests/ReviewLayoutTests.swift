@@ -97,7 +97,7 @@ final class ReviewLayoutTests: XCTestCase {
         let observations = SwingObservations(tempo: slowTempo)
         let note = SwingCoaching.written(for: observations)
         XCTAssertEqual(note.focus, .tempoSlow)
-        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 4½:1: slow backswing. Tour players average about 3:1.")
+        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 4½:1: slow backswing. A small study of tour professionals measured about 3:1.")
         XCTAssertEqual(ReviewSummary.action(cue: note.cue, focus: note.focus), "Work on: keep the backswing moving to the top.")
     }
 
@@ -125,7 +125,7 @@ final class ReviewLayoutTests: XCTestCase {
         let observations = SwingObservations(tempo: .init(ratio: 3.6, backswing: 1.01, downswing: 0.28))
         let note = SwingCoaching.written(for: observations)
         XCTAssertEqual(note.focus, .keep)
-        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 3½:1: in the usual range. Tour players average about 3:1.")
+        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 3½:1: in the usual range. A small study of tour professionals measured about 3:1.")
     }
 
     func testNothingStandingOutIsNotWorkOn() {
@@ -163,6 +163,15 @@ final class ReviewLayoutTests: XCTestCase {
         XCTAssertEqual(ReviewRest.state(foundSwing: false, isProcessing: true, hasReadAnalysis: true), .analysing)
         XCTAssertEqual(ReviewRest.state(foundSwing: true, isProcessing: false, hasReadAnalysis: true), .findings)
         XCTAssertEqual(ReviewRest.state(foundSwing: true, isProcessing: true, hasReadAnalysis: true), .findings, "analysed again: its findings stay")
+        // Strobe Effect only for swings filmed at 240 fps, a warm phone's 225 included (2 Dec 2026)
+        XCTAssertTrue(ReviewStrobe.isAvailable(frameRate: 240, hasSwing: true))
+        XCTAssertTrue(ReviewStrobe.isAvailable(frameRate: 225, hasSwing: true))
+        XCTAssertFalse(ReviewStrobe.isAvailable(frameRate: 120, hasSwing: true), "no tool, no export below 240 fps")
+        XCTAssertFalse(ReviewStrobe.isAvailable(frameRate: 60, hasSwing: true))
+        XCTAssertFalse(ReviewStrobe.isAvailable(frameRate: 240, hasSwing: false), "nothing to draw without a swing")
+        // A failed analysis says so, until it is analysed again (audit A8, 1 Dec 2026)
+        XCTAssertEqual(ReviewRest.state(foundSwing: false, isProcessing: false, hasReadAnalysis: true, failed: true), .failed)
+        XCTAssertEqual(ReviewRest.state(foundSwing: false, isProcessing: true, hasReadAnalysis: true, failed: true), .analysing, "analysing again")
     }
 
     /// The swing's own screen says how the golfer called it, when they did

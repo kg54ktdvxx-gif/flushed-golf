@@ -9,6 +9,7 @@
 // includes the database; Delete all removes every record and file (APP_EXPERIENCE_PLAN §3.10).
 
 import AVFoundation
+import FlushedGolfCore
 import SwiftData
 import SwiftUI
 
@@ -28,6 +29,8 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var allSwings: [RecordedSwing]
+    @Query(filter: #Predicate<TrainingFocus> { $0.endedAt == nil }, sort: \TrainingFocus.setAt, order: .reverse)
+    private var activeFocuses: [TrainingFocus]
 
     @AppStorage(PracticePreferences.voicePromptsKey) private var voicePrompts = true
     @AppStorage("user_handedness") private var handednessRaw = "right"
@@ -65,6 +68,12 @@ struct SettingsSheet: View {
                         .fixedSize()
                         .accessibilityIdentifier("settings.hand")
                     }
+                    // The one thing being worked on (Docs/COACH_LOOP_PLAN_2026-12-01.md)
+                    NavigationLink { FocusPickerView() } label: {
+                        DesignRow(title: "Focus") { DesignRowValue(text: activeFocuses.first?.focus.map(TrainingRules.title) ?? "None") }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.focus")
                 }
 
                 section("Practice", footer: "The phone says when it is ready, when it saved a swing and the tempo, so you never need to look at it from the mat. Prompts play even with the silent switch on.") {
@@ -99,6 +108,13 @@ struct SettingsSheet: View {
                     opens("How to Film", identifier: "settings.howToFilm") { showSetupGuide = true }
                     // Here since the Tools menu on Swings went (redesign R5, 19 Nov 2026)
                     opens("Replays on a TV", identifier: "settings.tvHelp") { showTVHelp = true }
+                    // What each line on a swing means (the owner, 1 Dec 2026: users asked about the
+                    // dotted, thin and thick white lines; "explain them in the settings area")
+                    NavigationLink { LinesGuideView() } label: {
+                        DesignRow(title: "Reading the Lines") { DesignRowValue() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.linesGuide")
                 }
 
                 section("Swings", footer: deleteFailures > 0 ? "\(deleteFailures) files could not be removed. Deleting the app removes everything." : nil) {
@@ -211,7 +227,7 @@ struct SettingsSheet: View {
                 deleteAllSwings()
             }
         } message: {
-            Text("Every video and its analysis are removed from this iPhone. This cannot be undone.")
+            Text("Every video and its analysis are removed from this iPhone, and your training focus with them. This cannot be undone.")
         }
     }
 
@@ -289,11 +305,15 @@ struct SettingsSheet: View {
     /// records of cut features (practice sessions, range shots, fittings, pro swings) left the
     /// store with its version 2 (`FlushedSchema.swift`, 18 Nov 2026).
     private func deleteAllSwings() {
+        // Every analysis stops first (audit A7, 1 Dec 2026)
+        AnalysisTasks.cancelAll()
         for swing in allSwings {
             ViewModelStore.shared.removeViewModel(for: swing.id)
         }
         do {
             try modelContext.delete(model: RecordedSwing.self)
+            // The training focus and its baseline were worked out from these swings
+            try modelContext.delete(model: TrainingFocus.self)
             try modelContext.save()
         } catch {
             AppLog.storage.error("Delete all failed: \(error.localizedDescription)")
@@ -301,6 +321,101 @@ struct SettingsSheet: View {
         deleteFailures = settings.removeAllFiles()
         storageUsed = settings.calculateStorageUsed()
         UINotificationFeedbackGenerator().notificationOccurred(deleteFailures == 0 ? .success : .warning)
+    }
+}
+
+// MARK: - LinesGuideView
+
+/// Settings › Help › Reading the Lines: each line drawn on a swing, in its own style, with what it
+/// means. Wording drafted 1 Dec 2026 and cut down the same day (the owner: "hard to understand"),
+/// for the owner to approve. What it says of the lines follows Docs/PLANE_LINES_REVIEW_2026-12-01.md.
+struct LinesGuideView: View {
+    private enum Sample {
+        case shaft, shoulders, body, path
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("From behind, two white lines start at the club head. Both are measured from your own set-up, so they suit any club. They're guides, not rules.")
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+                row(.shaft, "Dashed: shaft at address", "The shaft's angle before you swing. The ring is where the club head sat.")
+                row(.shoulders, "Dotted: shoulders", "From the club head through your trail shoulder. Coming down above it is over the top.")
+                Text("Coming down between the lines, or under the dashed one, isn't a fault.")
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                row(.body, "Solid white: your body", "As the camera saw it. Turn it off in Layers.")
+                row(.path, "Coloured: the club head", "Blue is slow, orange is fast. A gap means it wasn't seen.")
+                Text("The white lines need a video from behind, with the phone at hip height behind your hands.")
+                    .font(Design.TextStyle.note)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, Design.Space.margin)
+            .padding(.vertical, 12)
+        }
+        .background(Design.Palette.ground)
+        .navigationTitle("Reading the Lines")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("linesGuide")
+    }
+
+    private func row(_ sample: Sample, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Canvas { context, size in draw(sample, in: &context, size: size) }
+                .frame(width: 64, height: 44)
+                .background(Design.Palette.ground, in: RoundedRectangle(cornerRadius: Design.Radius.tile, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(Design.TextStyle.body.weight(.semibold))
+                    .foregroundStyle(Design.Palette.text)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.secondText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Each sample in the style the swing screen draws it (`AddressShaftLineView`, the skeleton,
+    /// `ClubPathStyle`)
+    private func draw(_ sample: Sample, in context: inout GraphicsContext, size: CGSize) {
+        let from = CGPoint(x: 8, y: size.height - 8)
+        let to = CGPoint(x: size.width - 8, y: 8)
+        var line = Path()
+        line.move(to: from)
+        line.addLine(to: to)
+        switch sample {
+        case .shaft:
+            context.stroke(line, with: .color(AddressShaftLineView.lineColor), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [7, 6]))
+            context.stroke(Path(ellipseIn: CGRect(x: from.x - 4, y: from.y - 4, width: 8, height: 8)), with: .color(AddressShaftLineView.lineColor), lineWidth: 1.5)
+        case .shoulders:
+            context.stroke(line, with: .color(AddressShaftLineView.lineColor.opacity(0.6)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 6]))
+        case .body:
+            var limbs = Path()
+            limbs.move(to: CGPoint(x: 20, y: 8))
+            limbs.addLine(to: CGPoint(x: 30, y: 22))
+            limbs.addLine(to: CGPoint(x: 44, y: 30))
+            context.stroke(limbs, with: .color(Design.Palette.text), lineWidth: 2.5)
+            for point in [CGPoint(x: 20, y: 8), CGPoint(x: 30, y: 22), CGPoint(x: 44, y: 30)] {
+                context.fill(Path(ellipseIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)), with: .color(Design.Palette.text))
+            }
+        case .path:
+            let steps = ClubPathStyle.speedSteps
+            for index in 0 ..< steps.count - 1 {
+                let a = Double(index) / Double(steps.count - 1)
+                let b = Double(index + 1) / Double(steps.count - 1)
+                var piece = Path()
+                piece.move(to: CGPoint(x: from.x + (to.x - from.x) * a, y: from.y + (to.y - from.y) * a))
+                piece.addLine(to: CGPoint(x: from.x + (to.x - from.x) * b, y: from.y + (to.y - from.y) * b))
+                context.stroke(piece, with: .color(Color(cgColor: ClubPathStyle.speedCGColor(step: index))), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+        }
     }
 }
 

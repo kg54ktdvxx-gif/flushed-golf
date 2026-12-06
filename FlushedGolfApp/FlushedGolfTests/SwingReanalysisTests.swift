@@ -155,3 +155,112 @@ struct SwingReanalysisTests {
         #expect(processor.calls == 0)
     }
 }
+
+// MARK: - How an analysis ends (audit A5, A7 and A8, 1 Dec 2026)
+
+private struct Unreadable: LocalizedError {
+    var errorDescription: String? { "The video couldn't be read." }
+}
+
+@Suite("How an analysis ends")
+@MainActor
+struct AnalysisEndTests {
+    private let container: ModelContainer
+    private let context: ModelContext
+
+    init() throws {
+        container = try ModelContainer(for: RecordedSwing.self, TrainingFocus.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        context = ModelContext(container)
+    }
+
+    private func bareSwing() throws -> RecordedSwing {
+        let swing = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).mov"), frameRate: 240, duration: 3)
+        context.insert(swing)
+        try context.save()
+        return swing
+    }
+
+    @Test("A cancelled analysis was stopped; anything else failed, with why")
+    func stoppedOrFailed() {
+        #expect(AnalysisEnd.of(CancellationError(), cancelled: false) == .stopped)
+        #expect(AnalysisEnd.of(Unreadable(), cancelled: true) == .stopped, "the task was cancelled: whatever it threw, it was stopped")
+        #expect(AnalysisEnd.of(Unreadable(), cancelled: false) == .failed("The video couldn't be read."))
+    }
+
+    @Test("A failed analysis is kept with the swing and not tried again; a stopped one is")
+    func failedIsRememberedStoppedIsNot() async throws {
+        let failing = try bareSwing()
+        let stopped = try bareSwing()
+        let processor = StubProcessor()
+        processor.analyse = { swing in
+            if swing.id == failing.id { throw Unreadable() }
+            throw CancellationError()
+        }
+        await AnalysisResume.run([failing, stopped], modelContext: context, processor: processor)
+        #expect(failing.analysisFailure == "The video couldn't be read.")
+        #expect(stopped.analysisFailure == nil, "stopped is not failed")
+        #expect(!failing.isProcessing && !stopped.isProcessing)
+        let again = AnalysisResume.unfinished(in: [failing, stopped], fileExists: { _ in true })
+        #expect(again.map(\.id) == [stopped.id], "only the stopped one is analysed again")
+        #expect(!SwingImporter.isFailedImport(stopped), "an import that was only stopped is kept")
+        #expect(SwingImporter.isFailedImport(failing))
+    }
+
+    @Test("Analyse Again clears a failure when it works, and keeps it when it fails again")
+    func analyseAgainClearsAFailure() async throws {
+        let swing = try bareSwing()
+        swing.analysisFailure = "The video couldn't be read."
+        let processor = StubProcessor()
+        processor.analyse = { _ in throw Unreadable() }
+        #expect(await SwingReanalysis.run(swing, modelContext: context, processor: processor) == .failed)
+        #expect(swing.analysisFailure == "The video couldn't be read.")
+        processor.analyse = { swing in swing.analysisCache = Data("analysed".utf8) }
+        #expect(await SwingReanalysis.run(swing, modelContext: context, processor: processor) == .analysed)
+        #expect(swing.analysisFailure == nil)
+    }
+
+    @Test("Deleting a swing stops its analysis, which then writes nothing")
+    func deletingStopsTheAnalysis() async throws {
+        let swing = try bareSwing()
+        let id = swing.id
+        let processor = StubProcessor()
+        var sawStop = false
+        processor.analyse = { _ in
+            // A long analysis that notices being stopped
+            for _ in 0 ..< 500 {
+                if Task.isCancelled { sawStop = true; throw CancellationError() }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        let running = Task { await AnalysisResume.run([swing], modelContext: context, processor: processor) }
+        for _ in 0 ..< 200 where !AnalysisTasks.isRunning(id) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(AnalysisTasks.isRunning(id), "the analysis is registered while it runs")
+        #expect(SwingDeletion.delete(swing, in: context))
+        await running.value
+        #expect(sawStop, "the analysis was stopped when its swing was deleted")
+        #expect(!AnalysisTasks.isRunning(id))
+        #expect(try context.fetchCount(FetchDescriptor<RecordedSwing>()) == 0)
+    }
+
+    @Test("A failure survives closing and opening the library")
+    func aFailureIsStored() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = folder.appendingPathComponent("default.store")
+        let id: UUID
+        do {
+            let container = try ModelContainer.flushedGolf(url: store)
+            let context = ModelContext(container)
+            let swing = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/x.mov"), frameRate: 240, duration: 3)
+            swing.analysisFailure = "The video couldn't be read."
+            context.insert(swing)
+            try context.save()
+            id = swing.id
+        }
+        let reopened = ModelContext(try ModelContainer.flushedGolf(url: store))
+        let swing = try #require(try reopened.fetch(FetchDescriptor<RecordedSwing>()).first { $0.id == id })
+        #expect(swing.analysisFailure == "The video couldn't be read.")
+        #expect(AnalysisResume.unfinished(in: [swing], fileExists: { _ in true }).isEmpty, "not tried again at the next launch")
+    }
+}

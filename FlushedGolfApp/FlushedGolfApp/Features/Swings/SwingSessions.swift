@@ -197,6 +197,8 @@ enum SwingDeletion {
     @discardableResult
     static func delete(_ swing: RecordedSwing, in context: ModelContext, fileManager: FileManager = .default) -> Bool {
         let video = swing.videoURL
+        // Its analysis stops first, so nothing goes on working on a video about to go (audit A7)
+        AnalysisTasks.cancel(swing.id)
         context.delete(swing)
         do {
             try context.save()

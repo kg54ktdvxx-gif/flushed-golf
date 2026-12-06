@@ -1732,6 +1732,7 @@ public final class SwingAnalysisPipeline: Sendable {
         // something else (`MotionHeadStage`). Its heads join the detector's as measurements, the
         // detector heads it contradicts are dropped, and the swing is found again from the result.
         var motionSummary: MotionHeadSummary?
+        var motionCandidates: [Int: [MotionCandidateFrame.Candidate]] = [:]
         // Frames whose detector head the motion stage dropped: nothing changing under it, and the club
         // somewhere else. They leave the result with the path stage's own rejections, further down.
         var headsDroppedByMotion: Set<Int> = []
@@ -1770,6 +1771,7 @@ public final class SwingAnalysisPipeline: Sendable {
                     frameRate: frameRate, displayOrientation: displayOrientation
                 )
                 motionSummary = motion.summary
+                motionCandidates = motion.candidates
                 headsDroppedByMotion = motion.rejected
                 proposalSupport = motion.support
                 // Where another of the detector's proposals is the club, the frame gets that
@@ -1793,7 +1795,7 @@ public final class SwingAnalysisPipeline: Sendable {
                     FGLog.pipeline.info("🎯 Motion heads: not used (\(reason))")
                 } else {
                     FGLog.pipeline.info(
-                        "🎯 Motion heads: \(motion.summary.seen) seen moving, \(motion.summary.still) at rest, \(motion.summary.rejected) detector heads dropped, \(motion.taken.count) taken from its other proposals, \(motion.summary.sure) sure; \(String(format: "%.1f", motion.summary.changedShare * 100))% of the picture changing; \(String(format: "%.2f", motion.summary.seconds)) s"
+                        "🎯 Motion heads: \(motion.summary.seen) seen moving, \(motion.summary.still) at rest, \(motion.summary.rejected) detector heads dropped (\(motion.summary.onTheShaft ?? 0) on the shaft), \(motion.taken.count) taken from its other proposals, \(motion.summary.sure) sure; \(String(format: "%.1f", motion.summary.changedShare * 100))% of the picture changing; \(String(format: "%.2f", motion.summary.seconds)) s"
                     )
                 }
                 if !motion.sightings.isEmpty || !motion.rejected.isEmpty {
@@ -1857,6 +1859,40 @@ public final class SwingAnalysisPipeline: Sendable {
         }
         // A rough find the motion stage could not turn into a swing is not a swing
         if roughSwing { clubSwing = nil }
+
+        // Near the top, a head on the golfer's trunk is not the club unless the detector is sure
+        // of it (`BodyAtTheTop`; 2 Dec 2026: the shoulders turning taken for the head, and the path
+        // dipped onto the golfer's back). Its frame keeps no head, as one the motion stage dropped.
+        if let swing = clubSwing {
+            let posed = sortedIndices.filter { frameMap[$0]?.pose != nil }
+            func trunk(_ index: Int) -> [CGPoint]? {
+                if let own = BodyAtTheTop.trunk(of: frameMap[index]?.pose) { return own }
+                guard let nearest = posed.min(by: { abs($0 - index) < abs($1 - index) }), abs(nearest - index) <= 2 else { return nil }
+                return BodyAtTheTop.trunk(of: frameMap[nearest]?.pose)
+            }
+            let onTheBody = BodyAtTheTop.notTheClub(observations, top: swing.top.time, trunk: trunk)
+            if !onTheBody.isEmpty {
+                observations.removeAll { onTheBody.contains($0.frameIndex) }
+                headsDroppedByMotion.formUnion(onTheBody)
+                for index in onTheBody.sorted() {
+                    guard let data = frameMap[index] else { continue }
+                    let wrists = hands(index, data.pose)
+                    let pivot = PhysicsConstraintFilter.derivePivot(
+                        gripCenter: nil,
+                        leftWrist: wrists.left,
+                        leftWristConfidence: wrists.leftConfidence,
+                        rightWrist: wrists.right,
+                        rightWristConfidence: wrists.rightConfidence,
+                        minWristConfidence: PhysicsConstraintFilter.Configuration.default.minWristConfidence,
+                        fallback: nil
+                    )
+                    targets.append(ClubTrailPostProcessor.Target(frameIndex: index, timestamp: data.timestamp, pivot: pivot))
+                }
+                targets.sort { $0.frameIndex < $1.frameIndex }
+                clubSwing = findSwing(in: observations) ?? clubSwing
+                FGLog.pipeline.info("🏌️ Body at the top: \(onTheBody.count) heads on the golfer's trunk dropped")
+            }
+        }
 
         // Impact from the strike's sound, where the clip has one where the picture says the strike
         // is (`StrikeSound`): from behind the head's place in the picture times impact 20–35 ms early
@@ -1935,6 +1971,9 @@ public final class SwingAnalysisPipeline: Sendable {
             "⏱ Main pass: first look \(firstLookSeconds ?? 0, format: .fixed(precision: 2)) s; models on \(frameSeconds.frames) frames, \(frameSeconds.models * perFrame, format: .fixed(precision: 1)) ms a frame waiting (pose \(frameSeconds.pose * perFrame, format: .fixed(precision: 1)), club \(frameSeconds.club * perFrame, format: .fixed(precision: 1)), phase \(frameSeconds.phase * perFrame, format: .fixed(precision: 1))); trackers \(frameSeconds.trackers, format: .fixed(precision: 2)) s; motion stage \(motionSummary?.seconds ?? 0, format: .fixed(precision: 2)) s; heat \(ProcessInfo.processInfo.thermalState.rawValue) (0 cool to 3)"
         )
         clubTrailInputs.hands = handsSummary
+        if !motionCandidates.isEmpty {
+            clubTrailInputs.motionCandidates = motionCandidates.keys.sorted().map { MotionCandidateFrame(frameIndex: $0, candidates: motionCandidates[$0] ?? []) }
+        }
         clubTrailInputs.handsPath = handsPath
         clubTrailInputs.strikeSound = strikeSummary
         if !otherProposals.isEmpty {

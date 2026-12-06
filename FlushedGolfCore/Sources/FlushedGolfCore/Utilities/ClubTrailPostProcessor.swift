@@ -910,6 +910,8 @@ public struct ClubTrailInputs: Sendable, Codable {
     public var proposals: ClubProposalSummary?
     /// Those frames, with every proposal and which is the club
     public var proposalFrames: [ClubProposalFrame]?
+    /// What the motion stage found head-like on each frame it looked at (diagnostics only)
+    public var motionCandidates: [MotionCandidateFrame]?
 
     public init(
         frameRate: Double,
@@ -1144,6 +1146,21 @@ public struct ConfidenceWeightedTrailSmoother: Sendable {
 
 /// A frame on which the club detector proposed more than one club, and which of them is the club
 /// (`MotionHeadStage`): for the diagnostics
+/// What the motion stage found head-like on one frame, for the diagnostics (2 Dec 2026: was the real
+/// head seen beyond detector marks that slid down the shaft?). Written only by
+/// `PipelineDiagnostics --dump-trail-inputs`; nothing in the app reads it.
+public struct MotionCandidateFrame: Sendable, Codable, Equatable {
+    public struct Candidate: Sendable, Codable, Equatable {
+        /// Display space (0…1 across and down)
+        public var position: CGPoint
+        public var density: Double
+        public var shaft: Double
+    }
+
+    public var frameIndex: Int
+    public var candidates: [Candidate]
+}
+
 public struct ClubProposalFrame: Sendable, Codable, Equatable {
     public struct Proposal: Sendable, Codable, Equatable {
         /// The head, display space (0…1 across and down)

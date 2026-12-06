@@ -31,19 +31,31 @@ struct ShareSwingSheet: View {
     @State private var saved = false
     @State private var errorMessage: String?
     /// The last export and the settings it was made with, reused while they don't change
-    @State private var exported: (url: URL, clubPath: Bool, body: Bool, name: Bool, plane: Bool)?
+    @State private var exported: (url: URL, clubPath: Bool, body: Bool, name: Bool, plane: Bool, strobe: Bool)?
+    /// Strobe Effect, offered only for swings filmed at 240 fps
+    let strobe: ReviewStrobe?
+    let frameRate: Double
+    @State private var includesStrobe: Bool
 
     private enum Action { case save, share }
 
     /// - Parameters: the layers the review shows now, so the video carries the same ones
-    init(videoURL: URL, analysisResult: SwingAnalysisResult, showsClubPath: Bool, showsBody: Bool, showsPlane: Bool = false) {
+    init(
+        videoURL: URL, analysisResult: SwingAnalysisResult, showsClubPath: Bool, showsBody: Bool, showsPlane: Bool = false,
+        strobe: ReviewStrobe? = nil, frameRate: Double = 0
+    ) {
+        self.strobe = strobe
+        self.frameRate = frameRate
+        _includesStrobe = State(initialValue: strobe?.isOn ?? false)
         self.videoURL = videoURL
         self.analysisResult = analysisResult
         // Not narrowed by what the analysis holds now: opened while the review is still loading,
         // the analysis is empty and the path would stay off once it arrived (18 Nov 2026). The
         // exporter draws a layer only where there is something to draw.
         var config = SwingExportService.ExportConfig.default
-        config.includeClubTrail = showsClubPath
+        // The Strobe Effect or the club path, never both (the owner, 2 Dec 2026): the heads win
+        // when the review shows them
+        config.includeClubTrail = showsClubPath && !(strobe?.isOn ?? false)
         config.includeSkeleton = showsBody
         config.includeBallFlight = true
         config.includePhaseMarkers = false
@@ -71,7 +83,7 @@ struct ShareSwingSheet: View {
         }
         .designSheet(title: "Share") { dismiss() }
         // A different video can be saved too
-        .onChange(of: [config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines]) { saved = false }
+        .onChange(of: [config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines, includesStrobe]) { saved = false }
         .task { await makeThumbnail() }
         .onDisappear { exportService.cleanupExportedFiles() }
     }
@@ -103,18 +115,36 @@ struct ShareSwingSheet: View {
         return DesignGroup {
             row(
                 "Club Path", detail: hasPath ? nil : leftPicture ? "The club left the picture" : "Not found in this swing",
-                isOn: shown($config.includeClubTrail, if: hasPath), enabled: hasPath
+                isOn: oneOf(shown($config.includeClubTrail, if: hasPath), turnsOff: $includesStrobe), enabled: hasPath
             )
             row("Body", detail: hasBody ? nil : "Not found in this swing", isOn: shown($config.includeSkeleton, if: hasBody), enabled: hasBody)
             row("Plane Lines", detail: hasPlane ? nil : "Measured from behind only", isOn: shown($config.includePlaneLines, if: hasPlane), enabled: hasPlane)
+            // Not offered at all below 240 fps (the owner, 2 Dec 2026)
+            if strobeAvailable {
+                row("Strobe Effect", detail: "Each club head stays as the swing plays", isOn: oneOf($includesStrobe, turnsOff: $config.includeClubTrail), enabled: true)
+            }
             row("Flushed Golf Logo", detail: "In the corner", isOn: $config.includeWatermark, enabled: true)
         }
         .disabled(working != nil)
     }
 
     /// Off while the swing has nothing for the layer, without changing the choice underneath
+    private var strobeAvailable: Bool {
+        strobe != nil && ReviewStrobe.isAvailable(frameRate: frameRate, hasSwing: analysisResult.clubSwing != nil)
+    }
+
     private func shown(_ value: Binding<Bool>, if available: Bool) -> Binding<Bool> {
         Binding(get: { available && value.wrappedValue }, set: { value.wrappedValue = $0 })
+    }
+
+    /// The Strobe Effect and the club path are shared one at a time (the owner, 2 Dec 2026: "You
+    /// can either share the stobe or the animation. You cant share both"): turning one on turns
+    /// the other off
+    private func oneOf(_ value: Binding<Bool>, turnsOff other: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue }, set: { on in
+            value.wrappedValue = on
+            if on { other.wrappedValue = false }
+        })
     }
 
     private func row(_ title: String, detail: String?, isOn: Binding<Bool>, enabled: Bool) -> some View {
@@ -210,8 +240,9 @@ struct ShareSwingSheet: View {
 
     /// The exported video for the current settings, made once
     private func video() async throws -> URL {
+        let withStrobe = strobeAvailable && includesStrobe
         if let exported, exported.clubPath == config.includeClubTrail, exported.body == config.includeSkeleton,
-           exported.name == config.includeWatermark, exported.plane == config.includePlaneLines,
+           exported.name == config.includeWatermark, exported.plane == config.includePlaneLines, exported.strobe == withStrobe,
            FileManager.default.fileExists(atPath: exported.url.path) {
             return exported.url
         }
@@ -220,8 +251,11 @@ struct ShareSwingSheet: View {
         var drawn = config
         if Self.clubLeftPicture(analysisResult) { drawn.includeClubTrail = false }
         if !Self.hasPlane(analysisResult) { drawn.includePlaneLines = false }
+        if withStrobe, let strobe {
+            drawn.strobe = await strobe.prepare(videoURL: videoURL, frameRate: frameRate, analysis: analysisResult)
+        }
         let url = try await exportService.exportVideo(sourceURL: videoURL, analysisResult: analysisResult, config: drawn)
-        exported = (url, config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines)
+        exported = (url, config.includeClubTrail, config.includeSkeleton, config.includeWatermark, config.includePlaneLines, withStrobe)
         return url
     }
 

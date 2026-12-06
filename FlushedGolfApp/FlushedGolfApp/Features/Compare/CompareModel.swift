@@ -137,6 +137,9 @@ final class CompareModel {
             player.automaticallyWaitsToMinimizeStalling = false
             player.actionAtItemEnd = .pause
         }
+        // The review's Sound setting (users' request, 5 Dec 2026): the first swing's sound only,
+        // since two strikes at once would clash
+        primaryPlayer.isMuted = !UserPreferences.shared.reviewSoundOn
         primaryImpact = Self.impactTime(of: primary)
         secondaryImpact = Self.impactTime(of: secondary)
         frameDuration = 1 / max(30, min(primary.frameRate, secondary.frameRate))

@@ -526,7 +526,7 @@ public enum SwingFaultType: String, Codable, CaseIterable, Sendable {
             "Whoosh Drill: Turn a club upside down and swing it. The whoosh should happen at or just past the ball position, not before. Count '1' on the backswing, '2-and' on the downswing."
 
         case .slowTempo:
-            "Metronome Drill: Use a metronome app set to 72-76 BPM. Start the backswing on one beat and impact on the next. Tour average is a 3:1 backswing-to-downswing ratio."
+            "Metronome Drill: Use a metronome app set to 72-76 BPM. Start the backswing on one beat and impact on the next."
 
         case .excessivePauseAtTop:
             "Continuous Swing Drill: Make practice swings with no pause at the top. Think of the transition as a U-turn — the downswing starts before the backswing fully completes. Hit balls at 70% effort."

@@ -27,3 +27,31 @@ The store at version 2 (`FlushedSchemaV2`), written on 20 Nov 2026 by the app's 
 
 **Don't regenerate it from today's code,** for the same reason as the first.
 
+
+## SchemaV3.store
+
+The store at version 3 (`FlushedSchemaV3`), written on 1 Dec 2026 by the app's own code before the training focus was added (version 4). `SchemaMigrationTests` opens copies of it.
+
+**How it was made:** a one-off test called `ModelContainer.flushedGolf(url:)`, as the app does, on an iOS 27.0 simulator, inserted three swings and saved. The test was removed after use. The WAL was checkpointed, so the single `.store` file holds everything, and all blobs are inline.
+
+**Contents:**
+- **Swing `…003A`, `v3_a.mov`:** every field set (240 fps, 10 s, 1920 × 1080, `hvc1`, Driver, from behind, starred, notes "kept", a 2 KB analysis cache, called "good").
+- **Swing `…003B`, `v3_b.mov`:** face-on, 120 fps, called "not".
+- **Swing `…003C`, `v3_c.mov`:** the minimum.
+
+**Don't regenerate it from today's code,** for the same reason as the first.
+
+## SchemaV4.store
+
+The store at version 4 (`FlushedSchemaV4`), written on 1 Dec 2026 by the app's own code before a swing kept why its analysis failed (version 5). `SchemaMigrationTests` opens copies of it.
+
+**How it was made:** a one-off test called `ModelContainer.flushedGolf(url:)`, as the app does, on an iOS 27.0 simulator, inserted three swings and two training focuses and saved. The test was removed after use. Its own last step, folding the write-ahead log into the file, failed while the store was open, so that was done on the Mac with `sqlite3` on a copy; the file keeps the app's journal mode (WAL). All blobs are inline.
+
+**Contents:**
+- **Swing `…004A`, `v4_a.mov`:** every field set (240 fps, 10 s, 1920 × 1080, `hvc1`, Irons, from behind, starred, notes "kept", a 2 KB analysis cache, called "good").
+- **Swing `…004B`, `v4_b.mov`:** face-on, 120 fps, called "not".
+- **Swing `…004C`, `v4_c.mov`:** the minimum.
+- **Focus "over the top":** ended, "replaced".
+- **Focus "quick tempo":** active, baseline 4 of 10.
+
+**Don't regenerate it from today's code,** for the same reason as the first.

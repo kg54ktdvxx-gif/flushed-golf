@@ -45,6 +45,9 @@ public struct MotionHeadSummary: Sendable, Codable, Equatable {
     /// were recorded.
     public var searchSeconds: Double?
     public var pathSeconds: Double?
+    /// Sure detector heads found on the shaft, the club's far end further out
+    /// (`MotionHeadFinder.isOnTheShaft`). Nil in results saved before 2 Dec 2026.
+    public var onTheShaft: Int?
     /// Why nothing was done, when nothing was
     public var skipped: String?
 
@@ -81,6 +84,8 @@ struct MotionHeadStage {
     static let masksBodyFromStep = 4
 
     struct Output {
+        /// Every head-like place found, by frame, display coordinates: for the diagnostics
+        var candidates: [Int: [MotionCandidateFrame.Candidate]] = [:]
         /// Heads the path saw, display coordinates
         var sightings: [Int: (position: CGPoint, kind: MotionHeadFinder.Kind)] = [:]
         /// Frames whose detector head is not the club
@@ -314,10 +319,22 @@ struct MotionHeadStage {
         )
         let others = Dictionary(uniqueKeysWithValues: proposed.heads.map { ($0.key * step, $0.value) })
         output.support = proposed.support
+        // The detector's sure heads that are on the shaft: the club's far end is further out (2 Dec 2026).
+        // From takeaway to impact only, where it was measured and judged on frames: after impact,
+        // from behind, the head goes behind the golfer and neither mark is on it.
+        var onTheShaft = Set<Int>()
+        for index in wanted where (byIndex[index]?.timestamp ?? .infinity) <= swing.impact.time {
+            guard let head = heads[index * step], head.confidence >= configuration.anchorConfidence,
+                  let hand = hands[index], let found = candidates[index]
+            else { continue }
+            if finder.isOnTheShaft(head: head.position, hand: hand, candidates: found) { onTheShaft.insert(index * step) }
+        }
+        output.summary.onTheShaft = onTheShaft.count
         let pathBegan = CFAbsoluteTimeGetCurrent()
         let path = finder.track(
             frames: wanted.lowerBound * step ... wanted.upperBound * step,
-            candidates: Dictionary(uniqueKeysWithValues: candidates.map { ($0.key * step, $0.value) }), heads: heads, alternates: others
+            candidates: Dictionary(uniqueKeysWithValues: candidates.map { ($0.key * step, $0.value) }), heads: heads, alternates: others,
+            onTheShaft: onTheShaft
         )
         output.summary.pathSeconds = CFAbsoluteTimeGetCurrent() - pathBegan
         output.summary.searchSeconds = searching
@@ -328,6 +345,9 @@ struct MotionHeadStage {
         output.taken = Dictionary(uniqueKeysWithValues: path.taken.filter { $0.key.isMultiple(of: step) }.map { ($0.key / step, $0.value) })
         output.summary.taken = output.taken.count
         output.held = Set(path.held.filter { $0.isMultiple(of: step) }.map { $0 / step })
+        for (index, found) in candidates {
+            output.candidates[index] = found.map { .init(position: geometry.display($0.position), density: $0.density, shaft: $0.shaft) }
+        }
         output.summary.sure = path.sure.count
         output.summary.seen = output.sightings.values.filter { $0.kind == .motion }.count
         output.summary.still = output.sightings.values.filter { $0.kind == .still }.count

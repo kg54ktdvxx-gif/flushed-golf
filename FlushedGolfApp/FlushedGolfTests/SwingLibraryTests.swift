@@ -322,7 +322,7 @@ final class SwingLibraryTests: XCTestCase {
         let result = try JSONDecoder().decode(SwingAnalysisResult.self, from: stored)
         let review = reviewPath(result, aspect: 9.0 / 16.0)
         let preview = SwingPreview.build(analysisCache: stored, clubs: nil, fps: 120, aspect: 9.0 / 16.0)
-        XCTAssertEqual(preview.version, 11)
+        XCTAssertEqual(preview.version, 15)
         XCTAssertGreaterThan(preview.path.count, 2)
         for (index, point) in preview.path.enumerated() {
             let same = try XCTUnwrap(review.first { $0.point == point }, "point \(index) is one of the review's")
@@ -449,7 +449,7 @@ final class SwingLibraryTests: XCTestCase {
     /// gaps (23 Nov 2026): it holds a path joined across them, or none where there is one now. And
     /// one saved before a check needed enough of the head seen (25 Nov 2026).
     func testAPreviewFromBeforeTheClubLeftThePictureRuleIsNotUsed() {
-        XCTAssertEqual(SwingPreview.currentVersion, 11)
+        XCTAssertEqual(SwingPreview.currentVersion, 15)
     }
 
     /// No analysis: no lines made up
@@ -674,6 +674,78 @@ final class SwingLibraryTests: XCTestCase {
                 XCTAssertLessThanOrEqual(words, 10, "about 3 s at most; most lines about 2 s")
             }
         }
+    }
+
+    /// With a training focus, one line per rep: the outcome and the running count, nothing claimed
+    /// for a swing whose figure wasn't measured (Docs/COACH_LOOP_PLAN_2026-12-01.md, change B)
+    func testARepLineSaysTheOutcomeAndTheCount() {
+        typealias Session = PracticeSessionController
+        XCTAssertEqual(Session.repLine(focus: .tempoQuick, outcome: .met, measure: RepMeasure(tempoRatio: 3.0), met: 4, judged: 6), "3, in range. 4 of 6.")
+        XCTAssertEqual(Session.repLine(focus: .tempoQuick, outcome: .missed, measure: RepMeasure(tempoRatio: 2.0), met: 4, judged: 7), "2, quick. 4 of 7.")
+        XCTAssertEqual(Session.repLine(focus: .overTheTop, outcome: .missed, measure: RepMeasure(planeChecked: true, planeFault: .aboveShoulderLine), met: 2, judged: 5), "Over the top. 2 of 5.")
+        XCTAssertEqual(Session.repLine(focus: .overTheTop, outcome: .notJudged, measure: RepMeasure(), met: 2, judged: 5), "Not seen. 2 of 5.")
+        XCTAssertEqual(Session.repLine(focus: .fromInside, outcome: .notJudged, measure: RepMeasure(), met: 0, judged: 0), "Not seen.")
+        XCTAssertEqual(Session.repLine(focus: .tempoSlow, outcome: .missed, measure: RepMeasure(tempoRatio: 4.5), met: 10, judged: 12), "4 and a half, slow. 10 of 12.")
+        for outcome in [RepOutcome.met, .missed, .notJudged] {
+            let words = Session.repLine(focus: .tempoSlow, outcome: outcome, measure: RepMeasure(tempoRatio: 3.5), met: 10, judged: 12).split(separator: " ").count
+            XCTAssertLessThanOrEqual(words, 10, "one short line, as the tempo line")
+        }
+        XCTAssertEqual(PracticeText.finished(saved: 10, calledGood: 0, reps: (7, 9)), "10 swings saved · 7 of 9 counted")
+        XCTAssertEqual(PracticeText.finished(saved: 3, calledGood: 1, reps: (0, 0)), "3 swings saved · 1 called good", "nothing judged: no count")
+    }
+
+    /// The focus's baseline is the golfer's own swings of the 30 days before, judged as reps; a new
+    /// focus ends the old one; the sessions since are the library's own sessions
+    @MainActor
+    func testAFocusTakesItsBaselineAndReplacesTheOldOne() async throws {
+        let container = try ModelContainer(
+            for: RecordedSwing.self, TrainingFocus.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let context = ModelContext(container)
+        let now = Date(timeIntervalSince1970: 1_796_000_000)
+        func swing(_ minutesAgo: Double, _ measure: RepMeasure?) -> RecordedSwing {
+            let swing = RecordedSwing(videoURL: URL(fileURLWithPath: "/tmp/\(UUID().uuidString).mov"), frameRate: 240, duration: 3)
+            swing.recordedAt = now.addingTimeInterval(-minutesAgo * 60)
+            swing.previewData = try? JSONEncoder().encode(SwingPreview(path: [], speeds: [], measure: measure))
+            context.insert(swing)
+            return swing
+        }
+        _ = swing(60, RepMeasure(tempoRatio: 3.0))
+        _ = swing(50, RepMeasure(tempoRatio: 2.0))
+        _ = swing(40, RepMeasure()) // no tempo measured: not judged
+        _ = swing(31 * 24 * 60, RepMeasure(tempoRatio: 3.0)) // before the 30 days
+        try context.save()
+
+        let made = await TrainingFocusStore.set(.tempoQuick, drill: .countIt, now: now, in: context)
+        let first = try XCTUnwrap(made)
+        XCTAssertEqual(first.baselineMet, 1)
+        XCTAssertEqual(first.baselineJudged, 2)
+        XCTAssertEqual(TrainingFocusStore.active(in: context)?.id, first.id)
+        let keep = await TrainingFocusStore.set(.keep, drill: nil, now: now, in: context)
+        XCTAssertNil(keep, "keep has no figure to train")
+
+        let replaced = await TrainingFocusStore.set(.overTheTop, drill: .pumpDrill, now: now.addingTimeInterval(1), in: context)
+        let second = try XCTUnwrap(replaced)
+        XCTAssertEqual(first.endReason, "replaced")
+        XCTAssertNotNil(first.endedAt)
+        XCTAssertEqual(TrainingFocusStore.active(in: context)?.id, second.id)
+
+        // Two sessions after it was set, an hour apart; one swing seen from behind in each
+        let later = [
+            swing(-60, RepMeasure(planeChecked: true, planeFault: .aboveShoulderLine)),
+            swing(-62, RepMeasure(tempoRatio: 3.0)),
+            swing(-120, RepMeasure(planeChecked: true, planeFault: nil)),
+        ]
+        let measures = await RepMeasures.load(later, in: context)
+        let sessions = TrainingFocusStore.sessions(for: second, swings: later, measures: measures)
+        XCTAssertEqual(sessions.map(\.met), [0, 1])
+        XCTAssertEqual(sessions.map(\.judged), [1, 1])
+        XCTAssertEqual(sessions.map(\.notJudged), [1, 0])
+
+        TrainingFocusStore.stop(in: context, now: now.addingTimeInterval(9_000))
+        XCTAssertNil(TrainingFocusStore.active(in: context))
+        XCTAssertEqual(second.endReason, "stopped")
     }
 
     // MARK: The voice's rules (29 Nov 2026, Docs/FEEDBACK_PLAN_2026-11-29.md item 3)

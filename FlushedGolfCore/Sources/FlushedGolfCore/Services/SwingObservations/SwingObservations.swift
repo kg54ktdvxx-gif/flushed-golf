@@ -10,8 +10,9 @@
 //   the way it went back, below it, or on the same track. Club path only.
 // - **From behind, the downswing against the plane lines**: the shaft line, from the ball through
 //   the hands at address, and the shoulder line, from the ball through the trail shoulder (Hogan's
-//   "pane of glass"). Coming down above the shoulder line is the over-the-top move; staying below
-//   the shaft line is coming from well inside.
+//   "pane of glass"). Coming down above the shoulder line is the over-the-top move. Coming down
+//   under the shaft line is said as a fact and never called a fault (the owner, 1 Dec 2026):
+//   several coaches teach it as the goal, others call it "stuck" (Docs/PLANE_LINES_REVIEW_2026-12-01.md).
 //
 // Not measured: "plane deviation" from BiomechanicsService, which rests on the stand-in 3D body
 // model the audit rates untrustworthy, and the club at the top, which coaches judge by where the
@@ -109,7 +110,7 @@ public struct SwingObservations: Equatable, Sendable {
     }
 
     /// Where the downswing ran compared with the backswing, at the same heights
-    public enum Track: String, Equatable, Sendable {
+    public enum Track: String, Codable, Equatable, Sendable {
         case above, same, below
     }
 
@@ -120,7 +121,7 @@ public struct SwingObservations: Equatable, Sendable {
     }
 
     /// Where the club head ran on the way down, between shoulder and hand height at address
-    public enum Zone: String, Equatable, Sendable {
+    public enum Zone: String, Codable, Equatable, Sendable {
         case aboveShoulderLine, betweenLines, belowShaftLine
     }
 
@@ -136,10 +137,16 @@ public struct SwingObservations: Equatable, Sendable {
         /// 30% between the lines and 35% below the shaft line read as over the top.
         public static let faultShare = 0.5
 
-        /// Above the shoulder line or below the shaft line, when that is where the club head
-        /// mostly was; nil between the lines, and when no zone outside them held half.
+        /// Above the shoulder line, when that is where the club head mostly was; nil otherwise.
+        /// Under the shaft line is not a fault (the owner, 1 Dec 2026: coaches disagree; several
+        /// teach coming down under it), only a fact: `underShaftLine`.
         public var fault: Zone? {
-            zone != .betweenLines && share >= Self.faultShare ? zone : nil
+            zone == .aboveShoulderLine && share >= Self.faultShare ? zone : nil
+        }
+
+        /// The club head came down under the shaft line for at least half the way: said as a fact
+        public var underShaftLine: Bool {
+            zone == .belowShaftLine && share >= Self.faultShare
         }
     }
 
@@ -153,6 +160,8 @@ public struct SwingObservations: Equatable, Sendable {
     }
 
     public var tempo: Tempo?
+    /// The golfer plays left-handed: the ball's directions in the coaching are mirrored (6 Dec 2026)
+    public var isLeftHanded = false
     public var path: DownswingPath?
     public var plane: Plane?
     public var pathMissing: Missing?
@@ -164,6 +173,14 @@ public struct SwingObservations: Equatable, Sendable {
     /// The club head was not seen leaving its resting place (`SwingFinder.Swing.startUnseenUntil`):
     /// when the backswing began is not known, so no tempo is given
     public var startNotSeen = false
+    /// The clip's frame rate, from its picture; nil when not known. The advice to film at 240
+    /// frames a second is given only to a swing filmed slower (the owner, 6 Dec 2026: "Yes, fix
+    /// the 240 fps line", after it was shown on swings filmed at 240).
+    public var frameRate: Double?
+
+    /// Filmed at 240 frames a second: within the 5% the review allows when it names the rate
+    /// (`ReviewFindingsContent.nominalRate`)
+    public var filmedAt240: Bool { (frameRate ?? 0) >= 240 * 0.95 }
 
     public init(
         tempo: Tempo? = nil, path: DownswingPath? = nil, plane: Plane? = nil, pathMissing: Missing? = nil, planeMissing: Missing? = nil,
@@ -244,6 +261,7 @@ public extension SwingObservations {
     ///   - leaving: how the club head left the picture during the swing (`ClubInFrame.leaving`).
     ///     Cut off, the path is not measured, whatever `path` holds: the marks it was made from
     ///     are not the head's.
+    ///   - frameRate: the clip's frame rate, from its picture, when known
     static func measure(
         swing: SwingFinder.Swing?,
         path: [PathPoint],
@@ -252,10 +270,14 @@ public extension SwingObservations {
         view: DetectedCameraView,
         aspect: CGFloat,
         club: SimplifiedClubCategory? = nil,
-        leaving: ClubInFrame.Leaving? = nil
+        leaving: ClubInFrame.Leaving? = nil,
+        isLeftHanded: Bool = false,
+        frameRate: Double? = nil
     ) -> SwingObservations? {
         guard let swing else { return nil }
         var result = SwingObservations()
+        result.isLeftHanded = isLeftHanded
+        result.frameRate = frameRate
         if let backswing = swing.timedBackswing, backswing > 0, swing.downswingDuration > 0 {
             result.tempo = Tempo(ratio: swing.tempoRatio, backswing: backswing, downswing: swing.downswingDuration, club: club)
         }

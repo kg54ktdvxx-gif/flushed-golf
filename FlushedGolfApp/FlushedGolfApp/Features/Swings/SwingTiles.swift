@@ -19,6 +19,9 @@ struct SessionCard<TileView: View>: View {
     let starredOnly: Bool
     /// One swing to a row, with what it showed beside it; or three tiles across
     var asRows = false
+    /// While selecting: whether every swing shown here is picked, and what picks or unpicks
+    /// them all (users' request, 5 Dec 2026: deleting a group of swings should be easier)
+    var selectAll: (allPicked: Bool, toggle: () -> Void)?
     @ViewBuilder let tile: (SwingSession.Tile) -> TileView
 
 
@@ -39,10 +42,23 @@ struct SessionCard<TileView: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
 
-            Text(session.summary(starredOnly: starredOnly))
-                .font(Design.TextStyle.detail)
-                .foregroundStyle(Design.Palette.secondText)
-                .fixedSize(horizontal: false, vertical: true)
+            if let selectAll {
+                // On the summary's line, so the tiles don't move when Select begins; under it
+                // only at the largest text sizes
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        summary
+                        Spacer(minLength: Design.Space.gap)
+                        selectAllButton(selectAll)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        summary
+                        selectAllButton(selectAll)
+                    }
+                }
+            } else {
+                summary
+            }
 
             if asRows {
                 LazyVStack(alignment: .leading, spacing: Design.Space.gap) {
@@ -61,6 +77,23 @@ struct SessionCard<TileView: View>: View {
             }
         }
         .designCard(raised: false, padding: Design.Space.gap)
+    }
+
+    private var summary: some View {
+        Text(session.summary(starredOnly: starredOnly))
+            .font(Design.TextStyle.detail)
+            .foregroundStyle(Design.Palette.secondText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func selectAllButton(_ selectAll: (allPicked: Bool, toggle: () -> Void)) -> some View {
+        Button(selectAll.allPicked ? "Deselect All" : "Select All", action: selectAll.toggle)
+            .font(Design.TextStyle.detailStrong)
+            .foregroundStyle(Design.Palette.accent)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityHint(selectAll.allPicked ? "Unpicks this session's swings" : "Picks every swing in this session")
+            .accessibilityIdentifier("session.selectAll")
     }
 
     private var day: some View {
@@ -215,7 +248,7 @@ struct SwingTile: View {
     }
 
     /// Recorded resolution when there is no thumbnail yet; portrait unless clearly landscape
-    private static func fallbackAspect(_ swing: RecordedSwing) -> CGFloat {
+    static func fallbackAspect(_ swing: RecordedSwing) -> CGFloat {
         let size = swing.resolution
         guard size.width > 0, size.height > 0 else { return 9.0 / 16.0 }
         return min(size.width, size.height) / max(size.width, size.height)

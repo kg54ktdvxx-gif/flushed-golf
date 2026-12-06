@@ -168,7 +168,7 @@ final class LibraryRecovery {
                 try? await Task.sleep(for: .milliseconds(250))
             }
             added += 1
-            if swing.processingStage == "Failed" { notAnalysed += 1 }
+            if swing.analysisFailure != nil { notAnalysed += 1 }
             viewModel.cleanup()
         }
         state = .finished(added: added, notAnalysed: notAnalysed, notSaved: notSaved)

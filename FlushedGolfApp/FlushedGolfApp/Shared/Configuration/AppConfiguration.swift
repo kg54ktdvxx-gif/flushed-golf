@@ -211,25 +211,6 @@ enum AppConfiguration {
         static let cacheExpirationTime: TimeInterval = 3600 // 1 hour
     }
 
-    // MARK: - API Configuration (Future)
-
-    enum API {
-        /// Base URL for API requests
-        static var baseURL: URL? {
-            switch Environment.current {
-            case .debug:
-                URL(string: "https://api-dev.flushedgolf.com")
-            case .testFlight:
-                URL(string: "https://api-staging.flushedgolf.com")
-            case .appStore:
-                URL(string: "https://api.flushedgolf.com")
-            }
-        }
-
-        /// API request timeout
-        static let requestTimeout: TimeInterval = 30.0
-    }
-
     // MARK: - Storage Configuration
 
     enum Storage {

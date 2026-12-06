@@ -120,6 +120,9 @@ public final class RollingSwingRecorder: @unchecked Sendable {
     // MARK: State (guarded by `lock`)
 
     private let lock = NSLock()
+    /// The stop in progress: a second `stop()` while it runs waits for it and gets the same file,
+    /// instead of finishing the writer a second time (audit A6, 1 Dec 2026). Guarded by `lock`.
+    private var stopping: Task<URL, any Error>?
     private let configuration: Configuration
 
     private var isArmed = false
@@ -554,8 +557,23 @@ public final class RollingSwingRecorder: @unchecked Sendable {
     }
 
     /// Finish the file. Frames already handed to `append` are in it; later ones start the next
-    /// swing's lead-in.
+    /// swing's lead-in. Called again while a stop is under way, it waits for that one and returns
+    /// the same file.
     public func stop() async throws -> URL {
+        let task: Task<URL, any Error> = lock.withLock {
+            if let stopping { return stopping }
+            let started = Task { try await self.finishFile() }
+            stopping = started
+            return started
+        }
+        let result = await task.result
+        lock.withLock {
+            if stopping == task { stopping = nil }
+        }
+        return try result.get()
+    }
+
+    private func finishFile() async throws -> URL {
         let session: VTCompressionSession? = beginFinishing()
         guard let writer = currentWriter() else { throw RecorderError.notRecording }
 

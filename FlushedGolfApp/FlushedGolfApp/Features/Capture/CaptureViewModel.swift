@@ -866,8 +866,13 @@ final class CaptureViewModel: AutoDetectionDelegate {
             // The background time the analysis asks for, and the analysis it stops if iOS ends it
             let backgroundTime = AnalysisBackgroundTime()
             let swingID = swing.id
+            // Deleting the swing stops this analysis (`AnalysisTasks`, audit A7)
+            let analysisToken = UUID()
             let analysisTask = Task { [services, modelContext, weak self] in
-                defer { Task { @MainActor in backgroundTime.end() } }
+                defer { Task { @MainActor in
+                    backgroundTime.end()
+                    AnalysisTasks.unregister(swingID, token: analysisToken)
+                } }
                 // The analysis may wait: for a pause on a warm phone, or for the session's end (a
                 // trial, 28 Nov 2026). While it waits the swing says so, and no background time is
                 // held. Stopped while waiting, the swing is left unfinished, not failed, and is
@@ -885,7 +890,11 @@ final class CaptureViewModel: AutoDetectionDelegate {
                 defer {
                     Task { @MainActor in
                         self?.analysesRunning -= 1
-                        AnalysisPacing.shared.finished(swingID, tempo: swing.decodedMetrics.map { Double($0.tempoRatio) })
+                        // A practice swing judged "not kept" is deleted by now: reading a deleted
+                        // swing's properties traps in SwiftData (FilmUITests, 6 Dec 2026)
+                        let tempo = swing.isDeleted || swing.modelContext == nil
+                            ? nil : swing.decodedMetrics.map { Double($0.tempoRatio) }
+                        AnalysisPacing.shared.finished(swingID, tempo: tempo)
                     }
                 }
                 let startTime = Date()
@@ -911,6 +920,7 @@ final class CaptureViewModel: AutoDetectionDelegate {
                         swing.isProcessing = false
                         swing.processingProgress = 1.0
                         swing.processingStage = nil
+                        swing.analysisFailure = nil
 
                         // Save directly — don't depend on self (ViewModel may be deallocated)
                         do {
@@ -929,13 +939,28 @@ final class CaptureViewModel: AutoDetectionDelegate {
                     }
                 } catch {
                     let elapsed = Date().timeIntervalSince(startTime)
+                    // Stopped, not failed: iOS took the background time back (the phone locked),
+                    // or the swing was deleted (audit A5 and A7, 1 Dec 2026). Until then a stop was
+                    // marked "Failed", and the importer removed the swing.
+                    let end = AnalysisEnd.of(error, cancelled: Task.isCancelled)
+                    let stopped = end == .stopped
                     AppLog.processing
                         .error(
-                            "Processing failed after \(String(format: "%.1f", elapsed), privacy: .public)s: \(error, privacy: .public)"
+                            "Processing \(stopped ? "stopped" : "failed", privacy: .public) after \(String(format: "%.1f", elapsed), privacy: .public)s: \(error, privacy: .public)"
                         )
                     await MainActor.run {
                         swing.isProcessing = false
-                        swing.processingStage = "Failed"
+                        // Deleted while it ran: nothing to mark
+                        guard swing.modelContext != nil, !swing.isDeleted else { return }
+                        switch end {
+                        case .stopped:
+                            // Finished when the app is back in front, or at the next launch
+                            swing.processingStage = nil
+                            AnalysisPacing.shared.stoppedPartWay(swingID)
+                        case let .failed(reason):
+                            swing.processingStage = AnalysisResume.failedStage
+                            swing.analysisFailure = reason
+                        }
 
                         // Save directly — don't depend on self
                         do {
@@ -944,12 +969,13 @@ final class CaptureViewModel: AutoDetectionDelegate {
                             AppLog.processing.error("Failed to save (processing failed): \(error)")
                         }
 
-                        self?.error = "Analysis failed: \(error.localizedDescription)"
+                        if !stopped { self?.error = "Analysis failed: \(error.localizedDescription)" }
                     }
                 }
             }
 
             backgroundTime.task = analysisTask
+            AnalysisTasks.register(swingID, token: analysisToken) { analysisTask.cancel() }
         } catch {
             self.error = "Failed to process video: \(error.localizedDescription)"
         }

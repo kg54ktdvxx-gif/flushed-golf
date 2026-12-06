@@ -32,6 +32,28 @@ final class ReviewPresenter {
     var wantsFilm = false
     var strike = false
     var tempoTrainer = false
+    /// Strobe Effect: the club heads made once for this swing, shared by the video and Share
+    let strobe = ReviewStrobe()
+}
+
+extension VideoPlayerViewModel {
+    /// The swing's analysis as the review holds it, with the found swing: what Share and the
+    /// Strobe Effect are made from
+    var analysisForExport: SwingAnalysisResult {
+        var result = SwingAnalysisResult(
+            version: cacheVersion,
+            frames: frameCache,
+            metrics: swingMetrics,
+            ballFlight: ballFlight,
+            shotOutcome: shotOutcome,
+            cameraView: detectedCameraView,
+            validationResult: validationResult,
+            pipelineMetrics: pipelineMetrics
+        )
+        // The found swing goes with it, or the export draws every club position in the clip
+        result.clubSwing = clubSwing
+        return result
+    }
 }
 
 // MARK: - ReviewScreen
@@ -81,6 +103,8 @@ struct ReviewScreen: View {
     /// The path is drawn by part of the swing here (blue back, orange down); Layers can switch it
     /// to speed. Its own setting, so today's review screen keeps its own.
     @AppStorage("showPhaseMarkers") private var showPhaseMarkers = true
+    /// One setting for every swing: it holds as the golfer swipes on (users' request, 5 Dec 2026)
+    @AppStorage(UserPreferences.Keys.reviewSound) private var soundOn = true
     @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
 
     @Environment(\.dismiss) private var dismiss
@@ -184,6 +208,7 @@ struct ReviewScreen: View {
                 Design.Palette.ground
                 ReviewVideo(
                     viewModel: viewModel, drawingState: drawingState, size: frame.size, isDrawing: isDrawing,
+                    strobe: presenter.strobe,
                     zoom: zoom, onResetZoom: resetZoom,
                     labelArea: Self.labelArea(insets: insets, frame: frame, container: container),
                     swingName: menuTitle
@@ -273,6 +298,7 @@ struct ReviewScreen: View {
             router?.hideTabBar = true
             // The cached view model may have been cleaned up the last time this screen closed
             viewModel.restorePlaybackIfNeeded()
+            viewModel.isMuted = !soundOn
             viewModel.play()
             // Half speed to start with, as today's review screen does
             viewModel.setPlaybackRate(0.5)
@@ -400,6 +426,17 @@ struct ReviewScreen: View {
                     }
                     .accessibilityIdentifier("review.share")
                     moreMenu
+                }
+                // Which swing this is, as golfers swipe from one to the next (users' request,
+                // 5 Dec 2026): the number the Swings list shows, in the middle of the bar; the
+                // zoom takes its place
+                .overlay {
+                    if !zoom.isZoomed, let swingNumber {
+                        GlassChip(text: "Swing \(swingNumber)")
+                            .allowsHitTesting(false)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("review.swingNumber")
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -530,9 +567,23 @@ struct ReviewScreen: View {
                 presenter.strike = true
             })
         }
+        // Only for swings filmed at 240 fps (the owner, 2 Dec 2026)
+        if ReviewStrobe.isAvailable(frameRate: swing.frameRate, hasSwing: viewModel.clubSwing != nil) {
+            let strobe = presenter.strobe
+            list.append(GlassTool(
+                id: "strobe", title: strobe.state == .making ? "Making…" : "Strobe Effect", symbol: .strobe, isOn: strobe.isOn
+            ) { [viewModel, swing] in
+                strobe.toggle(videoURL: swing.videoURL, frameRate: swing.frameRate) { viewModel.analysisForExport }
+            })
+        }
         list.append(GlassTool(id: "compare", title: "Compare", symbol: .compare) {
             viewModel.pause()
             presenter.comparePicker = true
+        })
+        // The clip's own sound, on or off for every swing (users' request, 5 Dec 2026)
+        list.append(GlassTool(id: "sound", title: "Sound", symbol: soundOn ? .soundOn : .soundOff, isOn: soundOn) {
+            soundOn.toggle()
+            viewModel.isMuted = !soundOn
         })
         return list
     }
@@ -646,7 +697,9 @@ struct ReviewScreen: View {
             view: viewModel.detectedCameraView,
             aspect: viewModel.displayAspectRatio,
             club: swing.club.flatMap(SimplifiedClubCategory.init(rawValue:)),
-            leaving: viewModel.clubLeaving
+            leaving: viewModel.clubLeaving,
+            isLeftHanded: UserPreferences.shared.handedness == .left,
+            frameRate: swing.frameRate > 0 ? swing.frameRate : nil
         )
     }
 
@@ -711,6 +764,8 @@ private struct ReviewVideo: View {
     let size: CGSize
     /// The canvas owns every touch while drawing, and new lines snap to the joints and the ball
     let isDrawing: Bool
+    /// Strobe Effect, when on and made
+    var strobe: ReviewStrobe?
     /// Pinch to zoom: the video and every line over it are drawn into `zoom.rect(in: size)`
     var zoom = ReviewZoom()
     /// A double tap while zoomed goes back to 1×
@@ -734,6 +789,9 @@ private struct ReviewVideo: View {
                         .offset(x: rect.minX, y: rect.minY)
                 }
 
+            if let strobe, strobe.isOn, let sprites = strobe.made {
+                StrobeOverlayView(sprites: sprites, currentTime: viewModel.currentTime.seconds, videoRect: rect)
+            }
             if viewModel.showSkeleton {
                 SkeletonOverlayView(
                     keypoints: viewModel.currentFrameKeypoints,
@@ -885,7 +943,7 @@ private struct ReviewSheet: View {
                                 detent = .medium
                             }
                         }
-                        ReviewFindingsContent(observations: observations, stills: stills, isOpen: !atRest, feelCall: swing.feelCall, swing: swing) {
+                        ReviewFindingsContent(observations: observations, stills: stills, feelCall: swing.feelCall, swing: swing) {
                             viewModel.pause()
                             presenter.tempoTrainer = true
                         }
@@ -895,7 +953,7 @@ private struct ReviewSheet: View {
                         .allowsHitTesting(!atRest)
                         .accessibilityHidden(atRest)
                     } else {
-                        switch ReviewRest.state(foundSwing: false, isProcessing: swing.isProcessing, hasReadAnalysis: viewModel.hasReadAnalysis) {
+                        switch ReviewRest.state(foundSwing: false, isProcessing: swing.isProcessing, hasReadAnalysis: viewModel.hasReadAnalysis, failed: swing.analysisFailure != nil) {
                         case .noSwing:
                             VStack(alignment: .leading, spacing: 2) {
                                 // The note above says so, with the reason, when there is one
@@ -911,6 +969,19 @@ private struct ReviewSheet: View {
                             }
                             .frame(minHeight: Design.Space.target)
                             .accessibilityIdentifier("review.noSwing")
+                        case .failed:
+                            // Said once, and not tried again at every launch (audit A8, 1 Dec 2026)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("This swing's analysis didn't finish.")
+                                    .font(Design.TextStyle.detailStrong)
+                                    .foregroundStyle(Design.Palette.text)
+                                Text("Choose Analyse Again from this swing's menu to try once more.")
+                                    .font(Design.TextStyle.note)
+                                    .foregroundStyle(Design.Palette.secondText)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .frame(minHeight: Design.Space.target)
+                            .accessibilityIdentifier("review.failed")
                         case .analysing:
                             Text("Analysing…")
                                 .font(Design.TextStyle.detail)
@@ -980,24 +1051,12 @@ private struct ReviewSheetPresentations: ViewModifier {
         .sheet(isPresented: $presenter.share) {
             ShareSwingSheet(
                 videoURL: swing.videoURL,
-                analysisResult: {
-                    var result = SwingAnalysisResult(
-                        version: viewModel.cacheVersion,
-                        frames: viewModel.frameCache,
-                        metrics: viewModel.swingMetrics,
-                        ballFlight: viewModel.ballFlight,
-                        shotOutcome: viewModel.shotOutcome,
-                        cameraView: viewModel.detectedCameraView,
-                        validationResult: viewModel.validationResult,
-                        pipelineMetrics: viewModel.pipelineMetrics
-                    )
-                    // The found swing goes with it, or the export draws every club position in the clip
-                    result.clubSwing = viewModel.clubSwing
-                    return result
-                }(),
+                analysisResult: viewModel.analysisForExport,
                 showsClubPath: viewModel.showClubTrail,
                 showsBody: viewModel.showSkeleton,
-                showsPlane: viewModel.showSwingPlane
+                showsPlane: viewModel.showSwingPlane,
+                strobe: presenter.strobe,
+                frameRate: swing.frameRate
             )
         }
         .sheet(isPresented: $presenter.comparePicker, onDismiss: {

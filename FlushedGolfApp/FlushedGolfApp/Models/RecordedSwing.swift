@@ -139,6 +139,11 @@ final class RecordedSwing {
     /// before seeing it, in a practice session. "good", "not", or nil when they did not say.
     var feelCall: String?
 
+    /// Why the last analysis failed, kept across launches (schema version 5, 1 Dec 2026; audit A8):
+    /// such a swing is not analysed again at every launch, and its screen says so. Nil when the
+    /// analysis finished, or was only stopped part way (then it is finished later).
+    var analysisFailure: String?
+
     init(videoURL: URL, frameRate: Double, duration: TimeInterval) {
         self.id = UUID()
         // Store just the filename, not the full path

@@ -398,7 +398,7 @@ struct PracticeView: View {
                         .font(Design.TextStyle.body.weight(.semibold))
                         .foregroundStyle(Design.Palette.accent)
                         .accessibilityHidden(true)
-                    Text(PracticeText.finished(saved: saved, calledGood: session.calledGood))
+                    Text(PracticeText.finished(saved: saved, calledGood: session.calledGood, reps: session.focus == nil ? nil : (session.repsMet, session.repsJudged)))
                         .font(Design.TextStyle.headline)
                         .foregroundStyle(Design.Palette.text)
                     Spacer(minLength: 0)
@@ -426,7 +426,7 @@ struct PracticeView: View {
             }
             Button {
                 guard let viewModel else { return }
-                session.start(viewModel: viewModel)
+                session.start(viewModel: viewModel, focus: TrainingFocusStore.active(in: modelContext)?.focus)
             } label: {
                 Label("Start Session", symbol: .film)
                     .frame(maxWidth: .infinity)
@@ -438,7 +438,7 @@ struct PracticeView: View {
             // The first swing is a practice swing: the phone checks the club stays in the picture
             Button {
                 guard let viewModel else { return }
-                session.start(viewModel: viewModel, practiceSwingFirst: true)
+                session.start(viewModel: viewModel, practiceSwingFirst: true, focus: TrainingFocusStore.active(in: modelContext)?.focus)
             } label: {
                 Text("Check With a Practice Swing")
                     .frame(maxWidth: .infinity)
@@ -743,9 +743,12 @@ enum PracticeText {
     }
 
     /// After a session: "5 swings saved", and how many the golfer called good when they called any
-    static func finished(saved: Int, calledGood: Int) -> String {
-        let swings = saved == 1 ? "1 swing saved" : "\(saved) swings saved"
-        return calledGood > 0 ? swings + " · \(calledGood) called good" : swings
+    /// With a training focus, how many reps counted of those judged: "10 swings saved · 7 of 9 counted"
+    static func finished(saved: Int, calledGood: Int, reps: (met: Int, judged: Int)? = nil) -> String {
+        var line = saved == 1 ? "1 swing saved" : "\(saved) swings saved"
+        if calledGood > 0 { line += " · \(calledGood) called good" }
+        if let reps, reps.judged > 0 { line += " · \(reps.met) of \(reps.judged) counted" }
+        return line
     }
 
     /// "From Behind · Irons": the view and the club, on the one control that sets both

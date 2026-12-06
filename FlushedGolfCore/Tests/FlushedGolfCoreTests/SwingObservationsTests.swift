@@ -174,21 +174,35 @@ struct SwingObservationsTests {
         }
         let halfZone = try #require(SwingObservations.planeZone(downswing: half, ball: ball, hands: hands, shoulder: shoulder, clubLength: length))
         #expect(halfZone.zone == .aboveShoulderLine && halfZone.share == 0.5 && halfZone.fault == .aboveShoulderLine)
+        // Under the shaft line is a fact, never a fault (the owner, 1 Dec 2026)
         #expect(SwingObservations.Plane(zone: .belowShaftLine, share: 0.49).fault == nil)
-        #expect(SwingObservations.Plane(zone: .belowShaftLine, share: 0.5).fault == .belowShaftLine)
+        #expect(SwingObservations.Plane(zone: .belowShaftLine, share: 0.5).fault == nil)
+        #expect(!SwingObservations.Plane(zone: .belowShaftLine, share: 0.49).underShaftLine)
+        #expect(SwingObservations.Plane(zone: .belowShaftLine, share: 0.5).underShaftLine)
         #expect(SwingObservations.Plane(zone: .betweenLines, share: 0.9).fault == nil, "between the lines is no fault")
         // Only points between shoulder and hand height count
         #expect(SwingObservations.planeZone(downswing: [CGPoint(x: 0.9, y: 0.2), CGPoint(x: 0.9, y: 0.8)], ball: ball, hands: hands, shoulder: shoulder, clubLength: length) == nil)
     }
 
-    @Test("Coaching picks over the top first, then from inside, then the track, then tempo")
+    /// 6 Dec 2026: the ball's directions for over the top follow the golfer's hand
+    @Test("Over the top: the ball's directions follow the golfer's hand")
+    func overTheTopForEitherHand() {
+        var observed = SwingObservations(tempo: .init(ratio: 3.0, backswing: 0.75, downswing: 0.25))
+        observed.plane = .init(zone: .aboveShoulderLine, share: 0.7)
+        #expect(SwingCoaching.written(for: observed).cause.hasSuffix("the ball starts left, curves right, or both."))
+        observed.isLeftHanded = true
+        #expect(SwingCoaching.written(for: observed).cause.hasSuffix("the ball starts right, curves left, or both."))
+    }
+
+    @Test("Coaching picks over the top first, then the track, then tempo; under the shaft line is no fault")
     func focus() {
         var observed = SwingObservations(tempo: .init(ratio: 2.2, backswing: 0.66, downswing: 0.3))
         #expect(SwingCoaching.focus(for: observed) == .tempoQuick)
         observed.path = .init(track: .above, offset: 0.2)
         #expect(SwingCoaching.focus(for: observed) == .downAboveBack)
+        // Under the shaft line is not a thing to work on (1 Dec 2026): the next thing measured is
         observed.plane = .init(zone: .belowShaftLine, share: 0.7)
-        #expect(SwingCoaching.focus(for: observed) == .fromInside)
+        #expect(SwingCoaching.focus(for: observed) == .downAboveBack)
         observed.plane = .init(zone: .aboveShoulderLine, share: 0.7)
         #expect(SwingCoaching.focus(for: observed) == .overTheTop)
         #expect(SwingCoaching.written(for: observed).drills == [.headcoverOutside, .pumpDrill])
@@ -205,38 +219,12 @@ struct SwingObservationsTests {
         let quiet = SwingObservations(tempo: .init(ratio: 3.0, backswing: 0.75, downswing: 0.25), path: .init(track: .below, offset: -0.15), plane: .init(zone: .betweenLines, share: 0.9))
         #expect(SwingCoaching.written(for: quiet).focus == .keep, "a shallower downswing inside the lines is not a fault")
         #expect(SwingCoaching.written(for: quiet).drills.isEmpty)
-    }
-
-    @Test("The model's answer is kept only when it is sensible")
-    func checkedAnswer() {
-        let written = SwingCoaching.written(for: SwingObservations(tempo: .init(ratio: 2.2, backswing: 0.66, downswing: 0.3)))
-        let good = ObservationCoach.checked(cause: "Quick back.", drillID: "countIt", written: written)
-        #expect(good?.drills == [.countIt, .tempoTrainer], "the chosen drill first")
-        #expect(good?.source == .onDeviceModel)
-        #expect(good?.cue == written.cue, "the cue is always the written one")
-        #expect(ObservationCoach.checked(cause: "Quick back.", drillID: "pumpDrill", written: written)?.drills == written.drills, "a drill not offered is ignored")
-        #expect(ObservationCoach.checked(cause: "  ", drillID: nil, written: written) == nil)
-        #expect(ObservationCoach.checked(cause: String(repeating: "x", count: 401), drillID: nil, written: written) == nil)
-    }
-
-    /// Runs only where Apple's on-device model is available (an Apple Intelligence Mac or iPhone):
-    /// the real model answers this prompt, and its answer passes the checks
-    /// Runs only where Apple's on-device model is available (an Apple Intelligence Mac or iPhone):
-    /// the real model answers each kind of prompt, and its answers pass the checks. The answers
-    /// are printed for reading; the wording is the owner's to judge.
-    @Test("The on-device model coaches from the measurements", .enabled(if: ObservationCoach.isModelAvailable))
-    func onDeviceModel() async {
-        let cases: [(String, SwingObservations)] = [
-            ("over the top", SwingObservations(tempo: .init(ratio: 2.45, backswing: 0.71, downswing: 0.29), path: .init(track: .above, offset: 0.18), plane: .init(zone: .aboveShoulderLine, share: 0.75))),
-            ("from inside", SwingObservations(tempo: .init(ratio: 3.0, backswing: 0.75, downswing: 0.25), path: .init(track: .below, offset: -0.3), plane: .init(zone: .belowShaftLine, share: 0.8))),
-            ("above the backswing", SwingObservations(tempo: .init(ratio: 3.1, backswing: 0.78, downswing: 0.25), path: .init(track: .above, offset: 0.14), plane: .init(zone: .betweenLines, share: 0.9))),
-            ("tempo, face on", SwingObservations(tempo: .init(ratio: 2.2, backswing: 0.66, downswing: 0.30), pathMissing: .faceOn, planeMissing: .faceOn)),
-        ]
-        for (name, observed) in cases {
-            let note = await ObservationCoach.coach(observed)
-            print("ON-DEVICE COACH \(name) [\(note.source)] cause: \(note.cause) | cue: \(note.cue) | drills: \(note.drills.map(\.rawValue))")
-            #expect(Set(note.drills) == Set(SwingCoaching.drills(for: SwingCoaching.focus(for: observed))))
-        }
+        // Under the shaft line, it is kept and said as it was
+        let under = SwingObservations(tempo: .init(ratio: 3.0, backswing: 0.75, downswing: 0.25), path: .init(track: .below, offset: -0.3), plane: .init(zone: .belowShaftLine, share: 0.8))
+        let note = SwingCoaching.written(for: under)
+        #expect(note.focus == .keep)
+        #expect(note.cause.contains("under the shaft line"), Comment(rawValue: note.cause))
+        #expect(!note.cause.contains("between the plane lines"))
     }
 
     @Test("The facts in words")
@@ -248,7 +236,7 @@ struct SwingObservationsTests {
         )
         let lines = SwingCoaching.facts(observed)
         #expect(lines.count == 3)
-        #expect(lines[0] == "Backswing 0.71 s, downswing 0.29 s: a tempo of about 2½:1. Tour players average about 3:1.")
+        #expect(lines[0] == "Backswing 0.71 s, downswing 0.29 s: a tempo of about 2½:1. A small study of tour professionals measured about 3:1.")
         #expect(lines[1].contains("above the way it went back, by about 0.2 club lengths"))
         #expect(lines[2].contains("(75% of the way)"))
         let tempo = SwingCoaching.written(for: SwingObservations(tempo: .init(ratio: 0.66 / 0.30, backswing: 0.66, downswing: 0.30)))
@@ -306,7 +294,7 @@ struct SwingObservationsTests {
     /// On the owner's indoor swings (22 Nov 2026) the head was outside the picture for most of the
     /// swing and the app coached from a path made of marks on the shaft and on his clothes
     @Test("A club cut off by the picture: nothing is said of its path")
-    func clubLeftPicture() async throws {
+    func clubLeftPicture() throws {
         // Whatever the path holds, it is not measured
         let observed = try #require(SwingObservations.measure(
             swing: swing(), path: path(bulge: 0.08), shoulder: shoulder, view: .downTheLine, aspect: 1, leaving: .cutOff([.top, .left])
@@ -324,7 +312,6 @@ struct SwingObservationsTests {
         #expect(SwingCoaching.missingNote(observed) == "The club head left the picture at the top during the swing, so its track and the plane lines weren't checked.")
         #expect(SwingCoaching.edgeNote(observed) == nil, "said once")
         #expect(SwingCoaching.facts(observed).count == 1, "only the tempo's sentence")
-        #expect(await ObservationCoach.coach(observed) == note, "the model is not asked to coach a path that was not seen")
 
         // A quick tempo is not what to work on either, until the swing can be seen
         var quick = observed
@@ -499,6 +486,18 @@ struct SwingObservationsTests {
         #expect(SwingCoaching.missingNote(SwingObservations(path: track, planeMissing: .tooFewPoints))
             == "The club head wasn't seen on enough of the way down from shoulder to hand height to check the plane lines.")
         #expect(SwingCoaching.missingNote(SwingObservations(path: track, plane: .init(zone: .betweenLines, share: 0.9))) == nil)
+
+        // Filmed at 240 already: the shade, without the 240 (the owner, 6 Dec 2026); slower, or not known, both
+        var filmed = SwingObservations(pathMissing: .tooFewPoints, planeMissing: .tooFewPoints)
+        for rate in [240.0, 239.7, 228.0] {
+            filmed.frameRate = rate
+            #expect(SwingCoaching.missingNote(filmed)
+                == "The club head wasn't seen in enough frames, on the way back or on the way down, to check its track. Film with the phone in the shade, to see more of it.", "\(rate)")
+        }
+        for rate in [120.0, 60.0, 30.0] {
+            filmed.frameRate = rate
+            #expect(SwingCoaching.missingNote(filmed)?.contains("Film at 240 frames a second, with the phone in the shade") == true, "\(rate)")
+        }
     }
 
     // MARK: A wedge's own tempo band

@@ -39,6 +39,9 @@ extension Design {
         case layers = "square.3.layers.3d"
         case draw = "pencil.tip"
         case strike = "scope"
+        case strobe = "circle.dotted.circle"
+        case soundOn = "speaker.wave.2"
+        case soundOff = "speaker.slash"
         case compare = "rectangle.split.2x1"
 
         // Playing it
@@ -62,8 +65,7 @@ extension Design {
         case haptics = "iphone.radiowaves.left.and.right"
         /// A note on the findings: why a check wasn't made
         case info = "info.circle"
-        /// Advice written by Apple Intelligence on the phone, or by the app's own rules
-        case writtenByModel = "apple.intelligence"
+        /// Advice: the app's own, written for what was measured
         case writtenByApp = "checkmark.seal"
 
         // A swing's layers

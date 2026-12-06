@@ -319,6 +319,10 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     /// The follow-through has been seen for the recording in progress
     private var isSwingConfirmed = false
+    /// A stop of the recording is under way. The service is an actor, so while one stop waits for
+    /// the file, the session's end could start a second, which finished the file again and could
+    /// hand the same swing over twice (audit A6, 1 Dec 2026). Only the first goes ahead.
+    private var isStoppingRecording = false
 
     #if DEBUG
         /// Development only: saved looks for a movie played by `FileCamera`
@@ -850,7 +854,9 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// like any other and kept for a day, out of the library (`NotKeptRecordings`): until 22 Nov
     /// 2026 it was deleted here, and what was judged could never be looked at again.
     private func cancelAutoRecording(because reason: String = "no follow-through") async {
-        guard isRecording else { return }
+        guard isRecording, !isStoppingRecording else { return }
+        isStoppingRecording = true
+        defer { isStoppingRecording = false }
         let started = autoRecordingURL
         var kept: URL?
         var fault: String?
@@ -880,7 +886,9 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     private func triggerAutoStop() async {
-        guard isRecording, let originalURL = autoRecordingURL else { return }
+        guard isRecording, !isStoppingRecording, let originalURL = autoRecordingURL else { return }
+        isStoppingRecording = true
+        defer { isStoppingRecording = false }
 
         var saved = true
         do {

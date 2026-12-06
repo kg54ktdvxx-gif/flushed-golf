@@ -36,7 +36,6 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.15.0"),
         // No other external dependencies - keeping the core lightweight
         // ML models are loaded via CoreML at runtime
-        // Apple Intelligence features use on-device Foundation Models
     ],
     targets: [
         // Core library with all services and models
