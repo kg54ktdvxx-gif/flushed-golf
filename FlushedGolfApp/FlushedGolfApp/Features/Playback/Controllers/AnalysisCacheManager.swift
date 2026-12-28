@@ -203,7 +203,8 @@ final class AnalysisCacheManager {
         }
     }
 
-    /// What to say over the video, in golfer words. With no swing found, why and what to change; with
+    /// What to say over the video, in golfer words. With no swing found, why and what to change (never
+    /// "film closer": the phone may already be too close, which nothing here can tell); with
     /// a swing found, nothing about the body: its measurements are optional, and "too short or
     /// subject is not detected" over a swing whose path and tempo were found misled (18 Nov 2026).
     static func notice(swing: SwingFinder.Swing?, miss: SwingFinder.Miss?, error: SwingAnalysisError?) -> String? {
@@ -213,15 +214,15 @@ final class AnalysisCacheManager {
         }
         switch miss {
         case .clubNotFollowed:
-            return "No swing found: the club couldn't be followed. Film closer, with the whole club in the picture, in good light."
+            return "No swing found: the club couldn't be followed. Keep the whole club in the picture, in good light."
         case .noFastMotion:
             return "No full swing found: the club never moved at full speed."
         case .noAddress:
             return "No swing found: the clip starts after the takeaway. Start filming with the club resting behind the ball."
         case .noBackswing:
-            return "No swing found: the club was lost in the backswing. Film closer, with the whole swing in the picture."
+            return "No swing found: the club was lost in the backswing. Keep the whole swing in the picture, in good light."
         case .noImpact:
-            return "No swing found: the club was lost before impact. Brighter light or a closer phone helps."
+            return "No swing found: the club was lost before impact. Keep the whole swing in the picture; brighter light helps."
         case .tooQuick:
             return "No swing found: the movement was too quick for a downswing. Film the whole swing in slow motion."
         case nil:

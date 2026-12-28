@@ -289,9 +289,10 @@ struct SwingSetTests {
 
     /// With `SWINGSET_SCORE_FILE` set to a `--dump-trail-inputs` file, prints its scorecard row and
     /// what the locator made of its first look. Does nothing otherwise.
-    @Test("Score a dump")
+    @Test("Score a dump",
+          .enabled(if: ProcessInfo.processInfo.environment["SWINGSET_SCORE_FILE"] != nil, "a tool: set SWINGSET_SCORE_FILE"))
     func scoreDump() throws {
-        guard let path = ProcessInfo.processInfo.environment["SWINGSET_SCORE_FILE"] else { return }
+        let path = ProcessInfo.processInfo.environment["SWINGSET_SCORE_FILE"] ?? ""
         let inputs = try JSONDecoder().decode(ClubTrailInputs.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
         let row = SwingScorecard().score(inputs, aspect: Self.aspect)
         var lines = ["file: \(path)"]
@@ -366,9 +367,10 @@ struct SwingSetTests {
 
     /// With `SWINGSET_DUMP_DIR` set, writes each clip's processed trail and found swing as JSON
     /// there, for drawing overlay sheets on the real frames. Does nothing otherwise.
-    @Test("Trail dump for overlay sheets")
+    @Test("Trail dump for overlay sheets",
+          .enabled(if: ProcessInfo.processInfo.environment["SWINGSET_DUMP_DIR"] != nil, "a tool: set SWINGSET_DUMP_DIR"))
     func dumpTrails() throws {
-        guard let directory = ProcessInfo.processInfo.environment["SWINGSET_DUMP_DIR"] else { return }
+        let directory = ProcessInfo.processInfo.environment["SWINGSET_DUMP_DIR"] ?? ""
         struct Dump: Encodable {
             struct Point: Encodable {
                 let frame: Int

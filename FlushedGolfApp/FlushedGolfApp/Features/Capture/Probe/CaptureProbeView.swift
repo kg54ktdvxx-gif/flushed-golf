@@ -15,6 +15,7 @@ import SwiftUI
 
 // MARK: - CaptureProbeViewModel
 
+@available(iOS 27.0, *)
 @MainActor
 @Observable
 final class CaptureProbeViewModel {
@@ -220,6 +221,7 @@ final class CaptureProbeViewModel {
 
 // MARK: - CaptureProbeView
 
+@available(iOS 27.0, *)
 struct CaptureProbeView: View {
     @State private var model = CaptureProbeViewModel()
 
@@ -417,6 +419,7 @@ struct CaptureProbeView: View {
 // MARK: - CaptureProbeRunOverlay
 
 /// Full-screen state while the sequence runs, sized to read from 4 m. Tap anywhere to pause.
+@available(iOS 27.0, *)
 private struct CaptureProbeRunOverlay: View {
     let state: CaptureProbeRunState
     let step: CaptureProbeRangeStep
@@ -480,6 +483,7 @@ private struct CaptureProbeRunOverlay: View {
 
 // MARK: - CaptureProbePreview
 
+@available(iOS 27.0, *)
 private struct CaptureProbePreview: UIViewRepresentable {
     let session: CaptureProbeSession
 

@@ -31,12 +31,14 @@ NC='\033[0m' # No Color
 
 echo "🔍 Validating Info.plist permissions..."
 
-# Required permissions for FlushedGolf
+# Required permissions for FlushedGolf: filming, its sound, importing from Photos and saving a shared
+# video to Photos. Location left with the Range Finder (d1472fba); this list still asked for it until
+# 6 Dec 2026, so the script failed on every run.
 REQUIRED_PERMISSIONS=(
     "NSCameraUsageDescription"
     "NSMicrophoneUsageDescription"
     "NSPhotoLibraryUsageDescription"
-    "NSLocationWhenInUseUsageDescription"
+    "NSPhotoLibraryAddUsageDescription"
 )
 
 MISSING_PERMISSIONS=()

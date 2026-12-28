@@ -86,7 +86,7 @@ struct MotionHeadStageTests {
 
     static func run(_ clip: DrawnClip = DrawnClip(), withPost: Bool = true, frameRate: Double = 240) async throws -> MotionHeadStage.Output {
         try await MotionHeadStage().run(
-            source: clip, frames: analysed(withPost: withPost), swing: swing, clubLength: clubLength,
+            source: clip, frames: analysed(withPost: withPost), swing: swing, clubLength: clubLength, before: MotionHeadStage.before,
             frameRate: frameRate, displayOrientation: .portrait
         )
     }
@@ -118,7 +118,7 @@ struct MotionHeadStageTests {
         for frame in 30 ..< 60 { analysed[frame].alternates = [(Self.display(Scene.tip(frame)), 0.3)] }
         let output = try await MotionHeadStage().run(
             source: DrawnClip(), frames: analysed, swing: Self.swing, clubLength: Self.clubLength,
-            frameRate: 240, displayOrientation: .portrait
+            before: MotionHeadStage.before, frameRate: 240, displayOrientation: .portrait
         )
         #expect(output.summary.skipped == nil)
         let taken = (30 ..< 60).filter { output.taken[$0] == 0 }
@@ -150,7 +150,7 @@ struct MotionHeadStageTests {
         }
         let output = try await MotionHeadStage().run(
             source: DrawnClip(), frames: analysed, swing: Self.swing, clubLength: Self.clubLength,
-            frameRate: 240, displayOrientation: .portrait
+            before: MotionHeadStage.before, frameRate: 240, displayOrientation: .portrait
         )
         #expect(output.summary.skipped == nil, "\(output.summary.skipped ?? "")")
         let between = (17 ..< 72).filter { $0 % 4 != 0 }
@@ -166,9 +166,27 @@ struct MotionHeadStageTests {
         // Models run too rarely to say where the hands are: it stands down
         let rare = Self.analysed(withPost: false).filter { $0.index % 12 == 0 }
         let stoodDown = try await MotionHeadStage().run(
-            source: DrawnClip(), frames: rare, swing: Self.swing, clubLength: Self.clubLength, frameRate: 240, displayOrientation: .portrait
+            source: DrawnClip(), frames: rare, swing: Self.swing, clubLength: Self.clubLength,
+            before: MotionHeadStage.before, frameRate: 240, displayOrientation: .portrait
         )
         #expect(stoodDown.summary.skipped != nil && stoodDown.sightings.isEmpty)
+    }
+
+    @Test("Started earlier before the top it finds the heads there; face on it starts earlier than from behind")
+    func startsEarlierWhenAsked() async throws {
+        // The top at frame 72: 0.1 s before it is frame 48, 0.2 s frame 24. The post is under frames 30 to 60.
+        func seen(_ before: TimeInterval) async throws -> MotionHeadStage.Output {
+            try await MotionHeadStage().run(
+                source: DrawnClip(), frames: Self.analysed(withPost: true), swing: Self.swing, clubLength: Self.clubLength,
+                before: before, frameRate: 240, displayOrientation: .portrait
+            )
+        }
+        let late = try await seen(0.1), early = try await seen(0.2)
+        #expect(late.sightings.keys.allSatisfy { $0 >= 48 } && late.rejected.allSatisfy { $0 >= 48 })
+        #expect((30 ..< 48).filter { early.sightings[$0] != nil && early.rejected.contains($0) }.count >= 15)
+        #expect(MotionHeadStage.before(.faceOn, frameRate: 240) == 0.6 && MotionHeadStage.before(.faceOn, frameRate: 119.9) == 0.6)
+        #expect(MotionHeadStage.before(.faceOn, frameRate: 60) == 0.4, "earlier made the drivers' path worse below slow motion")
+        #expect(MotionHeadStage.before(.downTheLine, frameRate: 240) == 0.4 && MotionHeadStage.before(.unknown, frameRate: 240) == 0.4)
     }
 
     @Test("Does nothing when the camera moves, and says so")

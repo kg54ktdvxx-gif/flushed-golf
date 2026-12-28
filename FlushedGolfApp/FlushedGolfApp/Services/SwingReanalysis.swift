@@ -15,6 +15,7 @@
 //
 // One analysis runs at a time: this waits for one that is already running.
 
+import FlushedGolfCore
 import Foundation
 import SwiftData
 
@@ -82,6 +83,27 @@ enum SwingReanalysis {
             swing.analysisFailure = failure
         }
         try? modelContext.save()
+        return outcome
+    }
+
+    /// Sets the camera view the golfer chose and analyses the swing again with it: the checks from
+    /// behind depend on the view. If that analysis fails the view goes back to what it was, so the
+    /// swing never says one view over an analysis made with another. Returns nil when there was
+    /// nothing to do: the same view, no view, or a swing already being analysed.
+    ///
+    /// From Swings (touch and hold › View) and from the review, where an unrecognised view is asked.
+    @discardableResult
+    static func changeView(
+        of swing: RecordedSwing, to view: DetectedCameraView, modelContext: ModelContext, processor: any VideoProcessingServiceProtocol
+    ) async -> Outcome? {
+        guard view != .unknown, swing.cameraAngle != view.rawValue, !swing.isProcessing, swing.isStillInLibrary else { return nil }
+        let previous = swing.cameraAngle
+        swing.cameraAngle = view.rawValue
+        let outcome = await run(swing, modelContext: modelContext, processor: processor)
+        if outcome == .failed {
+            swing.cameraAngle = previous
+            try? modelContext.save()
+        }
         return outcome
     }
 }

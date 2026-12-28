@@ -64,12 +64,6 @@ struct PracticeReplayOverlay: View {
                     .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         }
-        .confirmationDialog("Delete this swing?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete swing", role: .destructive, action: onDelete)
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("The video is removed from this iPhone.")
-        }
         .task(id: swing.id) {
             number = PracticeSessionController.numberToday(of: swing, modelContext: modelContext)
             startPlayback()
@@ -114,6 +108,18 @@ struct PracticeReplayOverlay: View {
             }
             .buttonStyle(DesignCapsuleButtonStyle(kind: .danger))
             .accessibilityIdentifier("practice.replay.delete")
+            // Asked of the button, and by the swing's number: asked of the whole screen, the
+            // question floated over the middle of the replay (found 8 Dec 2026)
+            .confirmationDialog(
+                number.map { "Delete Swing \($0)?" } ?? "Delete this swing?",
+                isPresented: $confirmDelete,
+                titleVisibility: .visible
+            ) {
+                Button("Delete swing", role: .destructive, action: onDelete)
+                Button("Keep it", role: .cancel) {}
+            } message: {
+                Text("The video is removed from this iPhone.")
+            }
         }
     }
 
@@ -226,6 +232,7 @@ struct CallItFirstOverlay: View {
                     Text(PracticeSessionController.CallItFirst.hint)
                         .font(Design.TextStyle.note)
                         .foregroundStyle(Design.Palette.secondText)
+                        .multilineTextAlignment(.center)
                 }
             }
             .padding(Design.Space.page)

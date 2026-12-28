@@ -97,7 +97,7 @@ final class ReviewLayoutTests: XCTestCase {
         let observations = SwingObservations(tempo: slowTempo)
         let note = SwingCoaching.written(for: observations)
         XCTAssertEqual(note.focus, .tempoSlow)
-        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 4½:1: slow backswing. A small study of tour professionals measured about 3:1.")
+        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 4½:1: slow backswing.")
         XCTAssertEqual(ReviewSummary.action(cue: note.cue, focus: note.focus), "Work on: keep the backswing moving to the top.")
     }
 
@@ -125,7 +125,8 @@ final class ReviewLayoutTests: XCTestCase {
         let observations = SwingObservations(tempo: .init(ratio: 3.6, backswing: 1.01, downswing: 0.28))
         let note = SwingCoaching.written(for: observations)
         XCTAssertEqual(note.focus, .keep)
-        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 3½:1: in the usual range. A small study of tour professionals measured about 3:1.")
+        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus), "Tempo about 3½:1: in the usual range.")
+        XCTAssertEqual(ReviewSummary.finding(observations, focus: note.focus, offOwn: true), "Tempo about 3½:1.", "no \"usual\" over a tip about the golfer's own usual")
     }
 
     func testNothingStandingOutIsNotWorkOn() {
@@ -150,6 +151,7 @@ final class ReviewLayoutTests: XCTestCase {
         XCTAssertNil(ReviewLayout.sheetTop(reported: 0))
         XCTAssertNil(ReviewLayout.sheetTop(reported: -40))
         XCTAssertEqual(ReviewLayout.sheetTop(reported: 72), 72, "fully up, under the status bar")
+        XCTAssertEqual(ReviewLayout.sheetTop(reported: 8), 8, "fully up on the Duo's inner screen held sideways")
         XCTAssertEqual(ReviewLayout.sheetTop(reported: 690), 690, "at rest")
     }
 

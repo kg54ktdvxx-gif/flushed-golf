@@ -65,8 +65,10 @@ extension Design {
         case haptics = "iphone.radiowaves.left.and.right"
         /// A note on the findings: why a check wasn't made
         case info = "info.circle"
-        /// Advice: the app's own, written for what was measured
-        case writtenByApp = "checkmark.seal"
+        /// Which way the swings were filmed: from behind or face on
+        case cameraView = "camera"
+        /// Swings with no tempo
+        case notFound = "eye.slash"
 
         // A swing's layers
         case clubPath = "point.topleft.down.to.point.bottomright.curvepath"

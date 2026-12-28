@@ -955,7 +955,7 @@ func runReplay(inputs folder: String, output: String, aspect: Double) throws {
                 strikeHeardAt: environment["REPLAY_NO_STRIKE"] != nil ? nil : heardAt
             ),
             handedness: inputs.handedness
-        ).process(observations, targets: inputs.targets, frameRate: inputs.frameRate)
+        ).process(observations, targets: inputs.targets, frameRate: inputs.frameRate, joining: inputs.joinedStretches ?? [])
         let replay = Replay(
             swing: swing,
             golferHeight: inputs.golferHeight.map { Double($0) },

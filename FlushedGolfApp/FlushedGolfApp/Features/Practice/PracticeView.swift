@@ -43,6 +43,9 @@ struct PracticeView: View {
     /// During a session the controls are folded to a chip and End (a tap on the picture)
     @State private var controlsFolded = false
     @State private var confirmEnd = false
+    /// The readout of the session just ended (coach stage 2, 8 Dec 2026)
+    @State private var showReadout = false
+    @State private var readoutPreviews = SwingPreviewStore()
     @AppStorage(PracticeSessionController.HandsFree.key) private var handsFree = true
     /// A session is running but the camera has stopped handing over pictures: the app cannot see
     /// a swing, and says so (20 Nov 2026: it stayed "ready" and silent)
@@ -128,6 +131,12 @@ struct PracticeView: View {
         #if DEBUG
         .overlay(alignment: .topTrailing) { DebugFakeSwingButton(session: session, viewModel: viewModel) }
         #endif
+        .sheet(isPresented: $showReadout) {
+            // The swings the session kept, newest first as Swings shows them
+            let kept = session.savedSwings.filter { $0.modelContext != nil && !$0.isDeleted }.sorted { $0.recordedAt > $1.recordedAt }
+            let shown = SwingSession(tiles: kept.map { SwingSession.Tile(swing: $0, number: 0) })
+            SessionReadoutSheet(swings: kept, when: "\(shown.dayTitle) · \(shown.timeRange)", previews: readoutPreviews)
+        }
         .sheet(isPresented: $showSetupGuide) {
             SetupGuideView(mode: .help) { showSetupGuide = false }
         }
@@ -147,7 +156,9 @@ struct PracticeView: View {
         .background(TVBridge(session: session, viewModel: viewModel, cameraRunning: cameraState == .running, cameraHint: tvCameraHint))
         // The phone is on a tripod: its volume buttons and an AirPods click act on the last swing.
         // Only during a session, so the buttons change the volume as usual the rest of the time.
-        .modifier(HandsFreeButtons(isEnabled: session.isActive && handsFree, first: {
+        .modifier(HandsFreeButtons(isEnabled: session.isActive && handsFree, click: {
+            session.airPodsClick(modelContext: modelContext)
+        }, first: {
             session.firstButton(modelContext: modelContext)
         }, second: {
             session.secondButton(modelContext: modelContext)
@@ -155,12 +166,19 @@ struct PracticeView: View {
         .modifier(CameraEventLog())
         .onChange(of: session.isActive) { _, isActive in logSession(isActive: isActive) }
         .onChange(of: viewModel?.golferOutOfSight ?? false) { _, isOut in session.golferOutOfSight(isOut) }
-        .modifier(HeatWatch(session: session, viewModel: viewModel))
+        .modifier(SpokenWatch(session: session, viewModel: viewModel, cameraIsBlind: cameraIsBlind, saysFraming: saysFraming, level: level))
         // While the camera is on, check each second that pictures are still arriving
         .task(id: cameraState == .running) { await watchForABlindCamera() }
         .statusBarHidden(session.isActive)
         .persistentSystemOverlays(session.isActive ? .hidden : .automatic)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// The framing is said aloud before a session, while the picture is what the golfer is looking at
+    private var saysFraming: Bool {
+        guard cameraState == .running, !cameraIsBlind, isVisible, scenePhase == .active else { return false }
+        // Not after a session either: the golfer is walking back through the picture then
+        return !session.isActive && session.finishedSummary == nil && !showSetupGuide && !showReadout
     }
 
     // MARK: - A camera that sends nothing
@@ -195,11 +213,12 @@ struct PracticeView: View {
             }
             if quiet == 3 {
                 FilmLog.note("no frames for 3 s\n  " + (await camera.diagnostics()))
-                if !session.isActive {
-                    // Before a session there is nothing to lose: say so, with the way to try again
-                    cameraState = .unavailable("The camera isn't sending pictures.")
-                    return
-                }
+            }
+            // Outside a session there is nothing to lose: say so, with the way to try again. A
+            // camera that stopped during one comes here too, once it has ended.
+            if quiet >= 3, !session.isActive {
+                cameraState = .unavailable("The camera isn't sending pictures.")
+                return
             }
             cameraIsBlind = quiet >= 3
         }
@@ -338,7 +357,7 @@ struct PracticeView: View {
                 .accessibilityIdentifier("practice.handsFree")
                 Toggle(isOn: $callItFirst) {
                     Text("Call It First")
-                    Text("Say whether each swing felt good before you see it.")
+                    Text("Say whether each swing felt good before you see it. An AirPods click skips the question.")
                 }
                 .accessibilityIdentifier("practice.callItFirst")
             }
@@ -402,6 +421,12 @@ struct PracticeView: View {
                         .font(Design.TextStyle.headline)
                         .foregroundStyle(Design.Palette.text)
                     Spacer(minLength: 0)
+                    if CoachPreview.offersCoachScreens {
+                        Button("Readout") { showReadout = true }
+                            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
+                            .accessibilityLabel("The session's readout")
+                            .accessibilityIdentifier("practice.readout")
+                    }
                     Button("View") {
                         session.finishedSummary = nil
                         navigation.showSwings()
@@ -535,6 +560,10 @@ struct PracticeView: View {
             if viewModel?.golferOutOfSight == true, session.state == .ready, !cameraIsBlind {
                 GlassChip(text: PracticeText.outOfSight, symbol: .warning, tint: Design.Palette.top)
                     .accessibilityIdentifier("practice.outOfSight")
+            }
+            if session.notSaved > 0 {
+                GlassChip(text: PracticeText.notSaved(session.notSaved), symbol: .warning, tint: Design.Palette.top)
+                    .accessibilityIdentifier("practice.notSaved")
             }
             if let verdict = session.pictureVerdict {
                 // A tick in green when the whole swing is in; the warning otherwise
@@ -672,8 +701,16 @@ struct PracticeView: View {
     private func pauseForBackground() async {
         if let viewModel, session.isActive {
             await session.end(viewModel: viewModel, modelContext: modelContext)
+        } else {
+            // The framing may be being said: stopped here, not cut off by the sound going off under it
+            session.voice.deactivate()
         }
-        guard cameraState == .running, !Self.fakesCamera else { return }
+        // A camera that stopped sending pictures is "unavailable" on the screen, but still on
+        switch cameraState {
+        case .running, .unavailable: break
+        case .starting, .denied: return
+        }
+        guard !Self.fakesCamera else { return }
         let camera = camera
         let earlier = cameraWork
         cameraWork = Task {
@@ -734,7 +771,7 @@ enum PracticeText {
         case .inFrame:
             return "Your whole swing is in the picture."
         case let .onlyJust(side):
-            return "Your club only just stays in the picture \(place(side)). A little further back would be safer."
+            return "Your club only just stays in the picture \(place(side)). Moving the phone back a little would be safer."
         case let .out(sides):
             return "Your club left the picture \(place(sides.first ?? .top)). Move the phone back if you can."
         case .noClub:
@@ -804,6 +841,11 @@ enum PracticeText {
             guard swing.isProcessing else { return nil }
         }
         return nil
+    }
+
+    /// The chip once a swing could not be saved
+    static func notSaved(_ count: Int) -> String {
+        count == 1 ? "1 swing wasn't saved" : "\(count) swings weren't saved"
     }
 
     /// Under "End the Session?"
@@ -884,22 +926,118 @@ private struct HeatWatch: ViewModifier {
     }
 }
 
-private struct HandsFreeButtons: ViewModifier {
-    let isEnabled: Bool
-    let first: () -> Void
-    let second: () -> Void
+/// What Film says aloud besides each swing's own line: the heat, what went wrong, and the framing
+/// before a session. One modifier, as the screen's body is long for the type-checker.
+private struct SpokenWatch: ViewModifier {
+    let session: PracticeSessionController
+    let viewModel: CaptureViewModel?
+    let cameraIsBlind: Bool
+    let saysFraming: Bool
+    let level: DeviceLevelMonitor
 
     func body(content: Content) -> some View {
-        content.onCameraCaptureEvent(isEnabled: isEnabled, primaryAction: primary, secondaryAction: secondary)
+        content
+            .modifier(HeatWatch(session: session, viewModel: viewModel))
+            .modifier(SpokenProblems(session: session, viewModel: viewModel, cameraIsBlind: cameraIsBlind))
+            .modifier(SpokenFraming(session: session, viewModel: viewModel, isOn: saysFraming, level: level))
+    }
+}
+
+/// Says aloud what the golfer would otherwise only find out at the phone: the camera has stopped,
+/// or a swing was not saved (25 Dec 2026)
+private struct SpokenProblems: ViewModifier {
+    let session: PracticeSessionController
+    let viewModel: CaptureViewModel?
+    let cameraIsBlind: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: cameraIsBlind) { _, isBlind in session.cameraStopped(isBlind) }
+            .onChange(of: viewModel?.swingsNotSaved ?? 0) { old, new in
+                if new > old { session.swingNotSaved() }
+            }
+    }
+}
+
+/// Before a session, says the framing answer aloud once the golfer has settled where they will
+/// swing (`FramingTeller`): the chips can't be read from the mat
+private struct SpokenFraming: ViewModifier {
+    let session: PracticeSessionController
+    let viewModel: CaptureViewModel?
+    let isOn: Bool
+    let level: DeviceLevelMonitor
+
+    func body(content: Content) -> some View {
+        content.task(id: isOn) {
+            guard isOn else { return }
+            var teller = FramingTeller()
+            #if DEBUG
+                var look = 0
+            #endif
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(FramingTeller.interval))
+                if Task.isCancelled { return }
+                var check = FramingCheck.judge(pose: viewModel?.currentPoseKeypoints, faceOn: viewModel?.selectedCameraAngle == .faceOn)
+                // A phone still in the hand, being aimed, sees whoever is in front of it
+                if !level.isLevel { check = .noGolfer }
+                #if DEBUG
+                    if let faked = Self.faked(look: look) { check = faked }
+                    look += 1
+                #endif
+                guard let answer = teller.look(check), let line = answer.spoken else { continue }
+                FilmLog.note("framing: " + line)
+                session.voice.say(line)
+            }
+        }
+    }
+
+    #if DEBUG
+        /// Development only (`--fake-framing tooClose,noGolfer,good`): each answer in turn for five
+        /// seconds, for the simulator, which sees no body
+        private static func faked(look: Int) -> FramingCheck? {
+            let arguments = ProcessInfo.processInfo.arguments
+            guard let flag = arguments.firstIndex(of: "--fake-framing"), flag + 1 < arguments.count else { return nil }
+            let answers = arguments[flag + 1].split(separator: ",").compactMap { FramingCheck(rawValue: String($0)) }
+            let index = Int(Double(look) * FramingTeller.interval / 5)
+            return answers.isEmpty ? nil : answers[min(index, answers.count - 1)]
+        }
+    #endif
+}
+
+private struct HandsFreeButtons: ViewModifier {
+    let isEnabled: Bool
+    /// An AirPods click
+    let click: () -> Void
+    /// Volume down
+    let first: () -> Void
+    /// Volume up
+    let second: () -> Void
+
+    /// A click and volume down arrive as the same event. The system asks the app to play a click's
+    /// sound itself only when its own is switched off, and only for a click (`shouldPlaySound`), so
+    /// that is what tells the two apart.
+    func body(content: Content) -> some View {
+        content.onCameraCaptureEvent(isEnabled: isEnabled, defaultSoundDisabled: true, primaryAction: primary, secondaryAction: secondary)
     }
 
     /// A press counts when the button comes up
     private func primary(_ event: AVCaptureEvent) {
-        if event.phase == .ended { first() }
+        guard event.phase == .ended else { return }
+        let isClick = event.shouldPlaySound
+        FilmLog.note("button: \(isClick ? "AirPods click" : "volume down")")
+        if isClick {
+            // The click's sound, which the system leaves to the app here
+            event.play(.cameraShutter)
+            click()
+        } else {
+            first()
+        }
     }
 
     private func secondary(_ event: AVCaptureEvent) {
-        if event.phase == .ended { second() }
+        guard event.phase == .ended else { return }
+        FilmLog.note("button: volume up")
+        second()
     }
 }
 
@@ -937,13 +1075,11 @@ private struct TVBridge: View {
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            // The TV's practice screen, offered while this screen is up (iOS 27 scene accessory)
-            .sceneAccessory {
-                ExternalNonInteractiveAccessory(isEnabled: Binding(get: { tv.showOnTV }, set: { tv.showOnTV = $0 })) {
-                    TVScreen()
-                }
-                .onAvailabilityChange { tv.availabilityChanged($0) }
-            }
+            // The TV's practice screen, offered while this screen is up (iOS 27 and later)
+            .tvAccessory(
+                isEnabled: Binding(get: { tv.showOnTV }, set: { tv.showOnTV = $0 }),
+                onAvailabilityChange: { tv.availabilityChanged($0) }
+            ) { TVScreen() }
             .onAppear { TVTrace.note("tv.registered") }
             .onDisappear { TVTrace.note("tv.released") }
             .onChange(of: session.state, initial: true) { _, _ in syncTV() }
@@ -1049,8 +1185,17 @@ private struct SetupChecks: View {
     var body: some View {
         let framing = FramingCheck.judge(pose: viewModel?.currentPoseKeypoints, faceOn: viewModel?.selectedCameraAngle == .faceOn)
         VStack(spacing: Design.Space.tight) {
-            check(level.isLevel, level.isLevel ? "Phone is level" : (level.isAvailable ? levelHint : "Checking level"))
-            check(framing.isOK, framing.text)
+            if level.isAvailable || level.isLevel {
+                check(level.isLevel, level.isLevel ? "Phone is level" : levelHint)
+            } else {
+                note("Checking level", .level)
+            }
+            // Nobody in the picture yet is not a fault: it says what to do, without a warning
+            if framing == .noGolfer {
+                note(framing.text, .golfer)
+            } else {
+                check(framing.isOK, framing.text)
+            }
             // Heat has slowed the camera: the rate it films at now
             if let rate = PracticeText.rateChip(viewModel?.filmingFrameRate ?? PracticeText.fullFrameRate) {
                 check(false, rate)
@@ -1067,6 +1212,13 @@ private struct SetupChecks: View {
         GlassChip(text: text, symbol: isOK ? .check : .warning, tint: isOK ? Design.Palette.accent : Design.Palette.top)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((isOK ? "OK: " : "Check: ") + text)
+    }
+
+    /// Something not judged yet
+    private func note(_ text: String, _ symbol: Design.Symbol) -> some View {
+        GlassChip(text: text, symbol: symbol)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
     }
 
     private var levelHint: String {

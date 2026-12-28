@@ -20,9 +20,9 @@ import SwiftUI
 struct HomeActions: ViewModifier {
     @Environment(AppNavigation.self) private var navigation
 
-    @State private var showPhotoPicker = false
-    @State private var showFileImporter = false
     @State private var pickedVideos: [PhotosPickerItem] = []
+    /// What was chosen on the sheet, opened once the sheet has gone
+    @State private var chosen: ImportSource?
 
     /// Videos picked in one go. The picker needs a limit to allow several; ten is a full range
     /// session's worth, and they're analysed one after another
@@ -32,21 +32,26 @@ struct HomeActions: ViewModifier {
         @Bindable var navigation = navigation
         content
             // Several at a time, from Photos or Files; more can be picked while some are importing
-            .confirmationDialog("Import a Video", isPresented: $navigation.isChoosingImport) {
-                Button("From Photos") { showPhotoPicker = true }
-                    .accessibilityIdentifier("import.photos")
-                Button("From Files") { showFileImporter = true }
-                    .accessibilityIdentifier("import.files")
+            // A sheet since 25 Dec 2026: the dialog floated over the tab bar and its arrow pointed at
+            // a swing that had nothing to do with it
+            .sheet(isPresented: $navigation.isChoosingImport, onDismiss: {
+                if let chosen { navigation.pick(from: chosen) }
+                chosen = nil
+            }) {
+                ImportSourceSheet { source in
+                    chosen = source
+                    navigation.isChoosingImport = false
+                }
             }
             .photosPicker(
-            isPresented: $showPhotoPicker, selection: $pickedVideos,
+            isPresented: $navigation.isPickingPhotos, selection: $pickedVideos,
             maxSelectionCount: HomeActions.maxImportCount, selectionBehavior: .ordered, matching: .videos,
             preferredItemEncoding: .current,
             // The shared library gives each pick an identifier, which SwingImporter needs to
             // fetch a slow-motion video's 240 fps original
             photoLibrary: .shared()
         )
-        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.movie], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $navigation.isPickingFiles, allowedContentTypes: [.movie], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result, !urls.isEmpty {
                 navigation.filesToImport = Array(urls.prefix(HomeActions.maxImportCount))
                 navigation.showSwings()
@@ -58,5 +63,66 @@ struct HomeActions: ViewModifier {
             navigation.videosToImport = items
             navigation.showSwings()
         }
+    }
+}
+
+// MARK: - ImportSource
+
+/// Where a video can come from
+enum ImportSource: String, CaseIterable, Identifiable {
+    case photos, files
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .photos: "From Photos"
+        case .files: "From Files"
+        }
+    }
+
+    var symbol: Design.Symbol {
+        switch self {
+        case .photos: .importVideo
+        case .files: .files
+        }
+    }
+}
+
+extension AppNavigation {
+    /// Opens the picker for a source
+    func pick(from source: ImportSource) {
+        switch source {
+        case .photos: isPickingPhotos = true
+        case .files: isPickingFiles = true
+        }
+    }
+}
+
+/// The Import tab's question, in a short sheet at the foot of the screen. + on Swings asks the same
+/// in a menu.
+struct ImportSourceSheet: View {
+    let choose: (ImportSource) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            DesignGroup {
+                ForEach(ImportSource.allCases) { source in
+                    Button {
+                        choose(source)
+                    } label: {
+                        DesignRow(title: source.title, symbol: source.symbol)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(source.title)
+                    .accessibilityIdentifier("import.\(source.rawValue)")
+                }
+            }
+            .padding(.horizontal, Design.Space.margin)
+            .padding(.top, 4)
+        }
+        .designSheet(title: "Import a Video") { dismiss() }
+        .presentationDetents([.height(210), .large])
     }
 }

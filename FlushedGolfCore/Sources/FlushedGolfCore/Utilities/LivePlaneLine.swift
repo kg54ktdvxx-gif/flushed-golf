@@ -59,7 +59,7 @@ public struct LivePlaneLine: Sendable {
     /// the shaft for a frame; that is not the head moving.
     public static let oneAstrayIn = 10
     /// The half second and the reading before it must hold this many readings. The app looks
-    /// at the picture sixty times a second while a session waits for a swing but six times a
+    /// at the picture fifteen times a second while a session waits for a swing but six times a
     /// second before one starts (`CameraService.looksPerSecond`), which is three readings in
     /// the half second and the one before it: asking for five, as this did for two hours on
     /// 22 Nov 2026, no line could be taken before Start.

@@ -80,8 +80,12 @@ struct ImportCards: View {
             if case let .failed(message) = job.state {
                 failed(job, message)
             } else if let note = job.note {
-                noted(job, note)
+                noted(note, symbol: .slowMotion) { importer.dismiss(job) }
             }
+        }
+        if !importer.isBusy, let filed = ImportText.filed(importer.filedEarlier) {
+            noted(filed, symbol: .info) { importer.dismissFiled() }
+                .accessibilityIdentifier("import.filed")
         }
     }
 
@@ -197,11 +201,11 @@ struct ImportCards: View {
 
     // MARK: Imported, with a note
 
-    private func noted(_ job: SwingImporter.Job, _ note: String) -> some View {
+    private func noted(_ note: String, symbol: Design.Symbol, dismiss: @escaping () -> Void) -> some View {
         let parts = Self.parts(of: note)
         return VStack(alignment: .leading, spacing: Design.Space.gap) {
             HStack(alignment: .top, spacing: Design.Space.gap) {
-                Image(symbol: .slowMotion)
+                Image(symbol: symbol)
                     .font(.title3)
                     .foregroundStyle(Design.Palette.top)
                     .accessibilityHidden(true)
@@ -219,7 +223,7 @@ struct ImportCards: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button("Dismiss") { importer.dismiss(job) }
+            Button("Dismiss", action: dismiss)
                 .buttonStyle(DesignCapsuleButtonStyle(kind: .onSurface, compact: true))
         }
         .designCard(raised: false)
@@ -236,40 +240,64 @@ struct ImportCards: View {
 
 // MARK: - WaitingThoughts
 
-/// Something to read while a clip is analysed: the owner's own list (20 Nov 2026), one per clip
+/// Something to read while a clip is analysed, and in Settings, Golf Tips: the owner's own list
+/// (50 tips, 7 Dec 2026; it replaced the 25 of 20 Nov 2026), one per clip
 struct WaitingThought: Equatable {
     let text: String
-    /// Who said it, or what it means
-    var note: String?
 }
 
 enum WaitingThoughts {
     static let all: [WaitingThought] = [
-        WaitingThought(text: "Golf is a game that is played on a five-inch course—the distance between your ears.", note: "Bobby Jones"),
-        WaitingThought(text: "The most important shot in golf is the next one.", note: "Often attributed to Ben Hogan"),
-        WaitingThought(text: "Golf is not a game of perfect.", note: "Dr. Bob Rotella"),
-        WaitingThought(text: "You must play the shot you have, not the shot you wish you had."),
-        WaitingThought(text: "Don't let one bad shot become two."),
-        WaitingThought(text: "Stay in the present. The past is gone, and the future hasn't happened."),
-        WaitingThought(text: "Confidence comes from preparation."),
-        WaitingThought(text: "A smart golfer plays away from trouble."),
-        WaitingThought(text: "Take your medicine.", note: "When in trouble, minimise damage rather than attempting a miracle shot."),
-        WaitingThought(text: "Golf is a game of misses.", note: "The goal is to manage your bad shots, not eliminate them."),
-        WaitingThought(text: "Aim for the fat part of the green."),
-        WaitingThought(text: "Never follow a bad shot with a stupid shot."),
-        WaitingThought(text: "Play within yourself.", note: "Choose shots you can execute consistently."),
-        WaitingThought(text: "The safest shot is often the best shot."),
-        WaitingThought(text: "Don't attack pins you cannot afford to miss."),
-        WaitingThought(text: "Drive for show, putt for dough."),
-        WaitingThought(text: "Your score is determined by your mistakes, not just your best shots."),
-        WaitingThought(text: "A bogey is better than a double.", note: "Protect your score when things go wrong."),
-        WaitingThought(text: "Commit to every shot, regardless of the outcome."),
-        WaitingThought(text: "Good golf is patience rewarded."),
-        WaitingThought(text: "Next shot. Next decision."),
-        WaitingThought(text: "Don't compound mistakes."),
-        WaitingThought(text: "Play to your strengths."),
-        WaitingThought(text: "Accept the outcome; control the process."),
-        WaitingThought(text: "When in doubt, take the conservative option."),
+        WaitingThought(text: "Don't just hit balls. Give every ball a purpose."),
+        WaitingThought(text: "Quality of practice will always matter more than quantity."),
+        WaitingThought(text: "Every swing should teach you something."),
+        WaitingThought(text: "Practise with intention, not just repetition."),
+        WaitingThought(text: "The range is where you build the habits you take to the course."),
+        WaitingThought(text: "Improvement is rarely a straight line. Trust the process."),
+        WaitingThought(text: "Don't expect a different result from repeating the same mistake."),
+        WaitingThought(text: "Small improvements, repeated consistently, create lasting change."),
+        WaitingThought(text: "Be patient with your progress and demanding of your effort."),
+        WaitingThought(text: "You don't have to master everything today. Just improve one thing."),
+        WaitingThought(text: "Be present with this swing. Forget the last one."),
+        WaitingThought(text: "Slow your mind down before you speed your swing up."),
+        WaitingThought(text: "Feel the movement. Notice the contact. Learn from the result."),
+        WaitingThought(text: "A clear mind creates space for a natural swing."),
+        WaitingThought(text: "Don't let frustration become your next swing."),
+        WaitingThought(text: "Confidence comes from preparation, not perfection."),
+        WaitingThought(text: "Trust what you have practised."),
+        WaitingThought(text: "Your best swing is still ahead of you."),
+        WaitingThought(text: "Don't judge your ability by your worst shot."),
+        WaitingThought(text: "Believe in the swing you're building, not just the swing you have today."),
+        WaitingThought(text: "A poor shot is feedback, not failure."),
+        WaitingThought(text: "Every miss has information. Learn to listen."),
+        WaitingThought(text: "Don't hit another ball until you understand what the last one taught you."),
+        WaitingThought(text: "Replace criticism with curiosity."),
+        WaitingThought(text: "The best learners are not afraid of getting things wrong."),
+        WaitingThought(text: "Don't chase a perfect swing. Build a repeatable one."),
+        WaitingThought(text: "Sometimes less effort produces better results."),
+        WaitingThought(text: "Find your rhythm before searching for more power."),
+        WaitingThought(text: "Good contact starts with balance and awareness."),
+        WaitingThought(text: "Develop a swing that works for your body, not someone else's."),
+        WaitingThought(text: "Your golf swing should evolve as you do."),
+        WaitingThought(text: "Distance isn't everything. Control, balance and consistency count."),
+        WaitingThought(text: "Getting older doesn't mean getting worse at golf. It means learning to adapt."),
+        WaitingThought(text: "Work with your body, not against it."),
+        WaitingThought(text: "There is always another level of understanding to discover."),
+        WaitingThought(text: "Ten purposeful swings are worth more than fifty careless ones."),
+        WaitingThought(text: "Build good habits when nobody is keeping score."),
+        WaitingThought(text: "Consistency is built through repetition with awareness."),
+        WaitingThought(text: "Know what you're practising before you start."),
+        WaitingThought(text: "Finish your session knowing what you learned, not just how many balls you hit."),
+        WaitingThought(text: "Never lose the enjoyment of hitting a really good golf shot."),
+        WaitingThought(text: "Golf is a journey, not a destination."),
+        WaitingThought(text: "Celebrate progress, however small."),
+        WaitingThought(text: "The range is your laboratory. Experiment, learn and enjoy."),
+        WaitingThought(text: "You don't need to be a great golfer to enjoy becoming a better one."),
+        WaitingThought(text: "Your mind is part of your golf equipment. Train it too."),
+        WaitingThought(text: "Relaxation is not the absence of effort. It's the absence of unnecessary tension."),
+        WaitingThought(text: "Don't let one bad swing define your practice session."),
+        WaitingThought(text: "Play the shot in your imagination before you play it with your club."),
+        WaitingThought(text: "The greatest improvement happens when your body, mind and intentions work together."),
     ]
 
     /// A thought for the next clip: any but the one shown last
@@ -320,12 +348,6 @@ struct ImportWaitingView: View {
                         .font(Design.TextStyle.screenTitle)
                         .foregroundStyle(Design.Palette.text)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let note = thought.note {
-                        Text(note)
-                            .font(Design.TextStyle.body)
-                            .foregroundStyle(Design.Palette.secondText)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, Design.Space.page)
@@ -349,7 +371,7 @@ struct ImportWaitingView: View {
             .accessibilityIdentifier("waiting.progress")
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .background { backdrop }
+        .background { TipsBackdrop() }
         .environment(\.colorScheme, .dark)
         // A thought for each clip: the first when the screen comes up, another when the next clip starts
         .task(id: job?.id) {
@@ -362,10 +384,15 @@ struct ImportWaitingView: View {
             withAnimation(.easeIn(duration: 0.9)) { isVisible = true }
         }
     }
+}
 
+// MARK: - TipsBackdrop
+
+/// Behind a tip, on the waiting screen and Golf Tips in Settings
+struct TipsBackdrop: View {
     /// The owner's photograph of a golfer walking down the course (Welcome's own), softly blurred
     /// and darkened so the thought reads over it (the owner, 24 Nov 2026: the screen was all black)
-    private var backdrop: some View {
+    var body: some View {
         ZStack {
             Design.Palette.ground
             // Filled into the screen's own size, never widening it

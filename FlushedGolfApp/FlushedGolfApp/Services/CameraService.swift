@@ -97,6 +97,7 @@ protocol AutoDetectionDelegate: AnyObject, Sendable {
 /// UI-safe state for auto-detection
 struct AutoDetectionUIState: Sendable {
     let isEnabled: Bool
+    /// The golfer has settled over the ball (`LiveSwingWatcher.isOverTheBall`)
     let isInAddress: Bool
     let isRecording: Bool
     let isLowLight: Bool
@@ -161,7 +162,7 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // Quality State
     private var isLowLight = false
-    private var lightCheckFrameCount = 0
+    private var lightCheckedAt: TimeInterval = -.infinity
 
     /// Configuration
     var selectedFrameRate: Double = 240 // Default to 240fps
@@ -187,29 +188,38 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// frames it should have handed back.
     private nonisolated let droppedFrames = OSAllocatedUnfairLock(initialState: [String: Int]())
 
-    /// Looks at the picture each second: 60 while a session waits for a swing, 6 before one,
-    /// when a look only feeds "are you in the picture?" and the phone need not work so hard
+    /// Looks at the picture each second: 6 before a session, when a look only feeds "are you in the
+    /// picture?"; in one, few while the golfer waits and many while a swing may be under way
+    /// (`sessionLooks`)
     private var looksPerSecond: Double = 6
-    /// The most looks a second the phone's heat allows (Eco Mode since 29 Nov 2026: 30 at the first
-    /// heat level, 20 above it; without it, no limit). Slowed, never stopped: the body keypoints stay on at every level.
-    private var heatLookLimit: Double = .infinity
+    /// Eco Mode on a warm phone (since 29 Nov 2026): fewer looks while the golfer waits. Slowed, never
+    /// stopped, and never during a swing: until 25 Dec 2026 it was a steady 30, then 20, and on
+    /// the kept range sessions 20 missed swings when the looks came late.
+    private var looksLessWhileWaiting = false
     /// The looks a second asked for now, for the film log
     nonisolated let looksNow = OSAllocatedUnfairLock(initialState: 6.0)
 
-    /// The pose check's rate for the phone's heat. `LiveSwingReplayTests` plays the range sessions
-    /// at 30 and 20 looks a second: every swing is still found once.
+    /// The pose check's rate for the phone's heat, from the next look on
     func limitLooks(forHeat tier: ThermalAdaptationService.ThermalTier, slower: Bool) {
-        heatLookLimit = switch (slower, tier) {
-        case (false, _), (_, .nominal): .infinity
-        case (true, .fair): 30
-        case (true, .serious), (true, .critical): 20
-        }
-        look(perSecond: looksPerSecond)
+        looksLessWhileWaiting = slower && tier != .nominal
+        if autoDetectEnabled { lookAsTheSwingNeeds() }
+    }
+
+    /// Looks a second in a session. `LiveSwingReplayTests` plays the range sessions at these rates.
+    nonisolated static func sessionLooks(close: Bool, fewerWhileWaiting: Bool) -> Double {
+        if close { return LiveSwingWatcher.LookRate.close }
+        return fewerWhileWaiting ? LiveSwingWatcher.LookRate.waitingWarm : LiveSwingWatcher.LookRate.waiting
+    }
+
+    /// The rate the swing watcher wants after the look it has just had
+    private func lookAsTheSwingNeeds() {
+        let looks = Self.sessionLooks(close: watcher.wantsCloseLooks, fewerWhileWaiting: looksLessWhileWaiting)
+        if looks != looksPerSecond { look(perSecond: looks) }
     }
 
     private func noteFrameRate(_ rate: Double) {
         liveFrameRate.withLock { $0 = rate }
-        let looks = min(looksPerSecond, heatLookLimit)
+        let looks = looksPerSecond
         looksNow.withLock { $0 = looks }
         // Whatever the camera's rate
         analysisGate.withLock { $0.stride = max(1, Int((rate / looks).rounded())) }
@@ -234,7 +244,7 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     /// Decides from the body in each frame when a swing has been made (`LiveSwingWatcher`)
-    private var watcher = LiveSwingWatcher()
+    private(set) var watcher = LiveSwingWatcher(configuration: .camera)
 
     /// Vision request for live pose detection
     /// Finds the golfer in a live frame: one look serves the swing watcher and the screen
@@ -319,6 +329,10 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     /// The follow-through has been seen for the recording in progress
     private var isSwingConfirmed = false
+    /// The recorder would not start for the swing now being watched. It is followed to its end all
+    /// the same: only then is it known to be a swing, and the golfer told that it wasn't saved
+    /// (not at the strike, where the downswing was seen).
+    private var recordingFailedToStart = false
     /// A stop of the recording is under way. The service is an actor, so while one stop waits for
     /// the file, the session's end could start a second, which finished the file again and could
     /// hand the same swing over twice (audit A6, 1 Dec 2026). Only the first goes ahead.
@@ -726,12 +740,13 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// Enable auto-detection mode
     func enableAutoDetection() async throws {
         // The outputs were added when the camera was set up. From here every frame is compressed
-        // and the last second and a half kept, ready for a swing.
+        // and the last few seconds kept (`RollingSwingRecorder`), ready for a swing.
         recorder.arm()
-        look(perSecond: 60)
 
         autoDetectEnabled = true
-        watcher.reset()
+        recordingFailedToStart = false
+        watcher.startSession()
+        lookAsTheSwingNeeds()
         preRollAudioBuffer.clear()
 
         appDebug(.camera, "📹 CameraService: Auto-detection enabled")
@@ -783,7 +798,7 @@ final class CameraService: NSObject, @unchecked Sendable {
     private func notifyStateChange() {
         let state = AutoDetectionUIState(
             isEnabled: autoDetectEnabled,
-            isInAddress: watcher.isInAddress,
+            isInAddress: watcher.isOverTheBall,
             isRecording: isRecording,
             isLowLight: isLowLight,
             addressStability: watcher.addressStability,
@@ -835,8 +850,19 @@ final class CameraService: NSObject, @unchecked Sendable {
             FilmLog.note("recording could not start: \(error.localizedDescription)\n  " + recorder.currentStatistics.description)
             autoRecordingURL = nil
             swingStartTimestamp = nil
-            // Look for the next swing rather than waiting on this one for ever
-            watcher.reset()
+            // The watcher goes on: its own time limits end this swing (`swingWithoutARecording`)
+            recordingFailedToStart = true
+        }
+    }
+
+    /// The end of a swing the recorder would not start for. Seen to its finish, the golfer is told
+    /// that it wasn't saved; with no follow-through it was no swing, and nothing is said.
+    private func swingWithoutARecording(wasASwing: Bool) {
+        recordingFailedToStart = false
+        guard wasASwing, autoDetectEnabled else { return }
+        let delegate = _autoDetectionDelegate
+        Task { @MainActor in
+            delegate?.autoDetectionDidStop(at: Date().timeIntervalSince1970, videoURL: nil)
         }
     }
 
@@ -1120,8 +1146,9 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
 
             // MARK: Light Condition Monitor (every ~0.5s)
 
-            lightCheckFrameCount += 1
-            if lightCheckFrameCount % 30 == 0 {
+            // By the clock, not by counting looks: their rate changes
+            if abs(timestamp - lightCheckedAt) >= 0.5 {
+                lightCheckedAt = timestamp
                 if let device = videoDevice {
                     // ISO > 800 is generally grainy on iPhone small sensors
                     // Max ISO is usually ~3000-4000
@@ -1147,7 +1174,7 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
             if timestamp - watchNotedAt >= 5 {
                 if watchLooks > 1 {
                     let height = watcher.lastHandsHeight.map { String(format: "%.2f", $0) } ?? "unknown"
-                    FilmLog.note("watching: \(watchLooks) looks in 5 s, body seen in \(watchBodies), slowest \(Int(slowestLook)) ms, hands at \(height), at address \(watcher.isInAddress)")
+                    FilmLog.note("watching: \(watchLooks) looks in 5 s, body seen in \(watchBodies), slowest \(Int(slowestLook)) ms, hands at \(height), at address \(watcher.isInAddress), over the ball \(watcher.isOverTheBall)")
                 }
                 watchNotedAt = timestamp
                 watchLooks = 0
@@ -1156,9 +1183,11 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
             }
 
             // A frame with no body still counts: a recording ends on time if the golfer leaves the picture
-            let wasInAddress = watcher.isInAddress
+            let was = (inAddress: watcher.isInAddress, overTheBall: watcher.isOverTheBall)
             let event = watcher.frame(pose: pose, timestamp: timestamp)
-            if watcher.isInAddress != wasInAddress { notifyStateChange() }
+            lookAsTheSwingNeeds()
+            // Low and quiet is told too: the ticks felt at address go by it
+            if (watcher.isInAddress, watcher.isOverTheBall) != was { notifyStateChange() }
             switch event {
             case .nothing:
                 break
@@ -1173,6 +1202,10 @@ extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
             case .confirmed:
                 FilmLog.note("follow-through seen: a swing")
                 confirmAutoRecording()
+            case .cancelled where recordingFailedToStart:
+                swingWithoutARecording(wasASwing: false)
+            case .finished where recordingFailedToStart:
+                swingWithoutARecording(wasASwing: true)
             case .cancelled:
                 await cancelAutoRecording()
             case .finished:

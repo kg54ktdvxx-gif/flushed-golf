@@ -164,8 +164,7 @@ final class RestingClubTests: XCTestCase {
     }
 
     private static func keptRuns() throws -> [Kept] {
-        let repository = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = KeptOutsideGit.root
         // Every analysed clip through the pipeline as it stood on the morning of 23 Nov 2026
         // (`TestResults/seen-path-2026-11-23/dump_inputs.sh`): kept outside git
         let root = repository.appendingPathComponent("TestResults/seen-path-2026-11-23/inputs")

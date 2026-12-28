@@ -51,8 +51,7 @@ final class LivePlaneLineReplayTests: XCTestCase {
         }
     }
 
-    static let repository = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    static let repository = KeptOutsideGit.root
 
     /// Plays a clip through the live pose check, club finder and plane line until `end` seconds.
     /// The app looks at the golfer sixty times a second while a session waits for a swing, and
@@ -173,6 +172,17 @@ final class LivePlaneLineReplayTests: XCTestCase {
             XCTAssertTrue(taken.contains(swing), "No line on swing \(swing)")
         }
 
+        // While a session waits for a swing the app looks fifteen times a second (25 Dec 2026)
+        var takenWaiting: [Int] = []
+        for (number, clip) in clips.enumerated() {
+            let replay = try await Self.replay(clip, until: 2.0, looksASecond: LiveSwingWatcher.LookRate.waiting)
+            if replay.line(at: 2.0) != nil { takenWaiting.append(number + 1) }
+            print("live plane line at fifteen looks a second, home swing \(number + 1): \(replay.looks.count) looks; " + Self.describe(replay.line(at: 2.0)))
+        }
+        for swing in 1 ... 4 {
+            XCTAssertTrue(takenWaiting.contains(swing), "No line on swing \(swing) at fifteen looks a second")
+        }
+
         // Before a session starts the app looks six times a second, not sixty: the same swings
         // must give a line then too (they could not, for two hours on 22 Nov 2026)
         var takenSlowly: [Int] = []
@@ -258,6 +268,21 @@ final class LivePlaneLineReplayTests: XCTestCase {
             XCTAssertNotNil(after, "\(swing.clip): the line was lost once the club was moving")
         }
         print("live plane line: taken on \(taken) of \(Self.rangeSwings.count) range swings from behind")
+
+        // And at the rates while a session waits (fifteen, twelve on a warm phone in Eco Mode)
+        for rate in [LiveSwingWatcher.LookRate.waiting, LiveSwingWatcher.LookRate.waitingWarm] {
+            var takenWaiting = 0
+            for swing in Self.rangeSwings {
+                let replay = try await Self.replay(folder.appendingPathComponent(swing.clip + ".mov"), until: swing.takeaway, looksASecond: rate)
+                guard let line = replay.line(at: swing.takeaway) else { continue }
+                takenWaiting += 1
+                let club = LivePlaneLine.apart(swing.head, swing.hands, aspect: replay.aspect)
+                let off = LivePlaneLine.apart(line.head, swing.head, aspect: replay.aspect) / club
+                XCTAssertLessThan(off, 0.06, "\(swing.clip) at \(rate) looks a second")
+            }
+            print("live plane line at \(rate) looks a second: taken on \(takenWaiting) of \(Self.rangeSwings.count) range swings from behind")
+            XCTAssertEqual(takenWaiting, Self.rangeSwings.count, "At \(rate) looks a second")
+        }
 
         // And at the six looks a second of before a session starts
         var takenSlowly = 0

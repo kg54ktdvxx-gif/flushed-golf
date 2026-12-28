@@ -124,6 +124,13 @@ struct WelcomeView: View {
         let text: String
     }
 
+    /// Before iOS 27 a TV can only copy the phone, so the tour promises no more than that
+    nonisolated static func anywhereText(tvHasOwnScreen: Bool) -> String {
+        "At the range, the practice ground or a net at home. " + (tvHasOwnScreen
+            ? "Connect an Apple TV and the camera and each replay show on the big screen."
+            : "Mirror your iPhone to an Apple TV to watch each replay on the big screen.")
+    }
+
     static let tourPages: [TourPage] = [
         TourPage(
             id: 0, picture: "tour-film", symbol: .film,
@@ -148,7 +155,7 @@ struct WelcomeView: View {
         TourPage(
             id: 4, picture: "tour-indoor", symbol: .tv,
             title: "Practise Anywhere, Even Indoors",
-            text: "At the range, the practice ground or a net at home. Connect an Apple TV and the camera and each replay show on the big screen."
+            text: anywhereText(tvHasOwnScreen: TVSupport.hasOwnScreen)
         ),
         TourPage(
             id: 5, picture: "tour-share", symbol: .share,

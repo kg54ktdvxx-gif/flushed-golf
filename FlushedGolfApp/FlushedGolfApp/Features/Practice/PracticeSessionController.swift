@@ -47,7 +47,7 @@ final class PracticeSessionController {
     private var pendingDeletion: Set<UUID> = []
     private var tempoWatchTasks: [UUID: Task<Void, Never>] = [:]
 
-    let voice = PracticeVoice()
+    let voice: PracticeVoice
 
     /// "Call it first": the swing just saved, held back while the golfer says how it felt
     private(set) var awaitingCall: RecordedSwing?
@@ -86,11 +86,20 @@ final class PracticeSessionController {
     private var lastCue: Cue?
     /// The golfer is standing to the ball (`addressChanged`)
     private var golferAtAddress = false
+    /// The camera has stopped sending pictures (`cameraStopped`)
+    private var cameraIsBlind = false
+    /// This session's swings that could not be saved
+    private(set) var notSaved = 0
+    /// "A swing wasn't saved." is waiting to be said: a second one waiting would say no more
+    private var notSavedWaiting = false
+    /// The session is over but its last lines are still being said: the last swing can still fail to save
+    private var isEnding = false
 
-    init() {}
+    init() { voice = PracticeVoice() }
 
     /// For tests: a session part-way through
-    init(state: State, savedSwings: [RecordedSwing]) {
+    init(state: State, savedSwings: [RecordedSwing], voice: PracticeVoice = PracticeVoice()) {
+        self.voice = voice
         self.state = state
         self.savedSwings = savedSwings
     }
@@ -107,6 +116,8 @@ final class PracticeSessionController {
         pictureVerdict = nil
         state = .ready
         lastCue = nil
+        notSaved = 0
+        notSavedWaiting = false
         self.focus = focus
         repsMet = 0
         repsJudged = 0
@@ -145,6 +156,8 @@ final class PracticeSessionController {
 
     func end(viewModel: CaptureViewModel, modelContext: ModelContext) async {
         guard state != .idle else { return }
+        isEnding = true
+        defer { isEnding = false }
         await viewModel.endAutoDetectSession()
         state = .idle
         replaySwing = nil
@@ -201,13 +214,44 @@ final class PracticeSessionController {
     /// The golfer stood to the ball, or left it: nothing new is said while they are at address
     func addressChanged(isInAddress: Bool) {
         golferAtAddress = isInAddress
-        voice.golferBusy = state != .idle && (golferAtAddress || state == .recording)
+        updateVoice()
+    }
+
+    /// Nothing new is said while the golfer is at address or swinging. With no pictures coming both
+    /// are only what was last seen, and would keep the voice quiet for good.
+    private func updateVoice() {
+        voice.golferBusy = state != .idle && !cameraIsBlind && (golferAtAddress || state == .recording)
+    }
+
+    /// The camera has stopped sending pictures during a session, or they are back. Said once each
+    /// time it stops: the screen says so too, but can't be read from the mat.
+    func cameraStopped(_ isBlind: Bool) {
+        guard isBlind != cameraIsBlind else { return }
+        cameraIsBlind = isBlind
+        updateVoice()
+        if isBlind, state != .idle { voice.say("The camera has stopped. Check your phone.") }
+    }
+
+    /// A swing was filmed but could not be saved
+    func swingNotSaved() {
+        guard state != .idle || isEnding else { return }
+        if pictureCheck == .waiting {
+            // The practice swing itself: it is never kept, and without another the next real
+            // swing would be taken for it and removed
+            voice.say("That one didn't record. Make another practice swing.")
+            return
+        }
+        notSaved += 1
+        guard !notSavedWaiting else { return }
+        notSavedWaiting = true
+        // "A swing", not "that swing": it may have to wait until after the next one
+        voice.say("A swing wasn't saved.", onStart: { [weak self] in self?.notSavedWaiting = false })
     }
 
     func recordingChanged(isRecording: Bool) {
         guard state != .idle else { return }
         AnalysisPacing.shared.recording(isRecording)
-        defer { voice.golferBusy = golferAtAddress || state == .recording }
+        defer { updateVoice() }
         if isRecording {
             state = .recording
             replaySwing = nil
@@ -320,7 +364,8 @@ final class PracticeSessionController {
         /// How long the replay waits for a call
         static let seconds: Double = 4
         static let question = "Was that a good one?"
-        static let hint = "Volume up · yes    Volume down · no"
+        /// The buttons, and the way past the question: a click plays the replay with nothing saved
+        static let hint = "Volume up · yes    Volume down · no\nAirPods click · skip"
     }
 
     enum FeelCall: String {
@@ -356,8 +401,13 @@ final class PracticeSessionController {
         savedSwings.filter { $0.feelCall == FeelCall.good.rawValue }.count
     }
 
-    /// The first button (volume down, an AirPods click): "no" while a call is awaited, otherwise
-    /// the last swing again
+    /// An AirPods click: the replay. While a call is awaited it skips the question and saves no
+    /// answer; until 25 Dec 2026 it saved "not good", though the menu says a click replays.
+    func airPodsClick(modelContext: ModelContext) {
+        if awaitingCall != nil { call(nil, modelContext: modelContext) } else { replayAgain() }
+    }
+
+    /// The first button (volume down): "no" while a call is awaited, otherwise the last swing again
     func firstButton(modelContext: ModelContext) {
         if awaitingCall != nil { call(.not, modelContext: modelContext) } else { replayAgain() }
     }
@@ -444,27 +494,41 @@ final class PracticeSessionController {
                 await self.sayRep(swing, focus: focus, modelContext: modelContext)
                 return
             }
-            guard self.state != .idle, !swing.isProcessing,
-                  let ratio = swing.decodedMetrics?.tempoRatio, ratio.isFinite, ratio > 0 else { return }
+            guard self.state != .idle, !swing.isProcessing else { return }
             // With Call It First, the tempo comes after the call (or its window), not over it
             for _ in 0 ..< 60 where self.awaitingCall?.id == swing.id {
                 try? await Task.sleep(for: .milliseconds(250))
                 if Task.isCancelled { return }
             }
+            // Deleted while the call was awaited
+            guard swing.modelContext != nil, !swing.isDeleted else { return }
+            // Said only while it is news: not once a later swing has been saved, nor after the end
+            let id = swing.id
+            let isStale: () -> Bool = { [weak self] in
+                guard let self else { return true }
+                return self.state == .idle || self.savedSwings.last?.id != id
+            }
+            guard let ratio = swing.decodedMetrics?.tempoRatio, ratio.isFinite, ratio > 0 else {
+                // Said, so silence never leaves the golfer wondering (25 Dec 2026). Not of an
+                // analysis stopped part way: that one is finished later.
+                if !AnalysisPacing.shared.abandoned.contains(id) {
+                    self.voice.say(Self.noTempoLine, kind: .feedback, isStale: isStale)
+                }
+                return
+            }
             // One cue from what was measured well: the tempo against the band and the golfer's own
             // (the owner, 25 Nov 2026: "Shot seven, good shot" should help instead)
             let cue = Self.coachCue(for: swing, modelContext: modelContext)
-            // Said only while it is news: not once a later swing has been saved, nor after the end
             self.voice.say(
-                Self.coachLine(number: number, ratio: Double(ratio), cue: cue, previous: self.lastCue), kind: .feedback,
-                isStale: { [weak self] in
-                    guard let self else { return true }
-                    return self.state == .idle || self.savedSwings.last?.id != swing.id
-                }
+                Self.coachLine(number: number, ratio: Double(ratio), cue: cue, previous: self.lastCue),
+                kind: .feedback, isStale: isStale
             )
             self.lastCue = cue
         }
     }
+
+    /// In place of the tempo, for a swing analysed without one
+    static let noTempoLine = "No tempo for that one."
 
     // MARK: - The cue after each swing
 
@@ -499,7 +563,7 @@ final class PracticeSessionController {
         case .slowBackswing: return .slow
         case .usual: break
         }
-        if let usual, abs(ratio - usual) >= TempoAgainstOwn.offOwn {
+        if let usual, TempoAgainstOwn.isOffOwn(ratio, usual: usual) {
             return ratio < usual ? .quick : .slow
         }
         return .good
@@ -556,7 +620,9 @@ final class PracticeSessionController {
         let end = swing.recordedAt
         let descriptor = FetchDescriptor<RecordedSwing>(predicate: #Predicate { $0.recordedAt >= since && $0.recordedAt <= end })
         let others = ((try? modelContext.fetch(descriptor)) ?? []).compactMap(TempoAgainstOwn.Sample.init)
-        let usual = TempoAgainstOwn.make(this: this, others: others).usual?.ratio
+        // Off the usual only where the review says so too
+        let own = TempoAgainstOwn.make(this: this, others: others)
+        let usual = own.cue == nil ? nil : own.usual?.ratio
         return coachCue(
             ratio: this.ratio, backswing: this.backswing, downswing: this.downswing,
             club: swing.club.flatMap(SimplifiedClubCategory.init(rawValue:)), usual: usual
@@ -783,7 +849,7 @@ final class PracticeVoice {
                 let utterance = AVSpeechUtterance(string: line.text)
                 utterance.volume = 1
                 // The voice chosen in Settings › Voice; otherwise the best on the phone, not the basic
-                // one (the owner, 25 Nov 2026: "very robotic"), or their Spoken Content voice if chosen
+                // one (the owner, 25 Nov 2026: "very robotic"), or their Read & Speak voice if chosen
                 let chosen = UserDefaults.standard.string(forKey: PracticePreferences.voiceIdentifierKey)
                     .flatMap(AVSpeechSynthesisVoice.init(identifier:))
                 utterance.voice = chosen ?? Self.bestVoice
@@ -878,7 +944,7 @@ final class DeviceLevelMonitor {
 /// in settings that adds all these battery saving features when the user chooses it? Default will
 /// be the current app settings with no manipulation"). On, it keeps the phone cooler in the sun:
 /// - swings are analysed after the session, not while filming goes on;
-/// - the pose check looks fewer times a second when the phone is warm (60, then 30, then 20);
+/// - the pose check looks fewer times a second between swings when the phone is warm (12, not 15);
 /// - the screen dims sooner and darker.
 /// It never changes what is captured: the frame rate and the bit rate are the same either way
 /// ("I never want to reduce what we capture"). Plan: Docs/USER_FEEDBACK_PLAN_2026-11-28.md.
@@ -902,7 +968,7 @@ enum EcoMode {
     /// One line for the film log, so a session says how it was filmed
     static var summary: String {
         "Eco Mode \(isOn ? "on" : "off"): analysis \(analysisTiming.title.lowercased()), "
-            + "\(slowerLooksWhenHot ? "fewer" : "full") body looks when hot, "
+            + "\(slowerLooksWhenHot ? "fewer" : "the usual") body looks between swings when hot, "
             + "screen dims after \(Int(dimAfter)) s to \(Int(dimLevel * 100))%"
             + (FilmingTrials.echoCancelledInput ? ", echo-cancelled microphone (development)" : "")
     }

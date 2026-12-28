@@ -250,6 +250,29 @@ struct SwingObservationsTests {
         #expect(fromBehind.cause == "Your tempo is in the usual range. The club head wasn't seen in enough frames to check its track.")
         let faceOn = SwingCoaching.written(for: SwingObservations(tempo: usual, pathMissing: .faceOn, planeMissing: .faceOn))
         #expect(faceOn.cause.contains("Film from behind"))
+        // A view the app didn't recognise may have been from behind: it asks, and doesn't say to film again
+        let unknownView = SwingObservations(tempo: usual, pathMissing: .viewUnknown, planeMissing: .viewUnknown)
+        #expect(SwingCoaching.written(for: unknownView).cause == "Your tempo is in the usual range. Tell the app the camera view, below, and it can check the club's track as well.")
+        #expect(SwingCoaching.missingNote(unknownView) == "The camera view wasn't recognised. Which was it?")
+    }
+
+    @Test("A tip against the golfer's own usual takes the place of Keep this one, and of nothing else")
+    func ownCueInPlaceOfKeep() {
+        let usual = SwingObservations.Tempo(ratio: 3, backswing: 0.9, downswing: 0.3)
+        let checked = SwingObservations(tempo: usual, path: .init(track: .same, offset: 0))
+        #expect(SwingCoaching.written(for: checked).cue == "Keep this one.")
+        let own = SwingCoaching.written(for: checked, ownCue: "Tip.")
+        #expect(own.focus == .keep)
+        #expect(own.cue == "Tip.")
+        #expect(own.cause == "Nothing else measured here stands out: the club coming down on its own track.")
+        // Only the tempo checked
+        let tempoOnly = SwingObservations(tempo: usual, pathMissing: .faceOn, planeMissing: .faceOn)
+        let tempoOwn = SwingCoaching.written(for: tempoOnly, ownCue: "Tip.")
+        #expect(tempoOwn.cue == "Tip.")
+        #expect(tempoOwn.cause == "Your tempo is in the app's range, but not near your own usual. Film from behind and the app can check the club's track as well.")
+        // Something measured stands out: that stays the thing to work on
+        let slow = SwingObservations(tempo: .init(ratio: 4.4, backswing: 1.10, downswing: 0.25))
+        #expect(SwingCoaching.written(for: slow, ownCue: "Tip.") == SwingCoaching.written(for: slow))
     }
 
     // MARK: The start of the swing not seen
@@ -446,6 +469,16 @@ struct SwingObservationsTests {
         let unknown = try #require(SwingObservations.measure(swing: swing(), path: all, shoulder: shoulder, view: .downTheLine, aspect: 1))
         #expect(unknown.path?.track == .above)
         #expect(unknown.downswingSeen == nil)
+
+        // A path that knows what was seen, with nothing counted on the way down (every position
+        // there put in by the drawing): no check is made from nothing. Until 8 Dec 2026 both were.
+        let emptyDown = try #require(SwingObservations.measure(
+            swing: swing(),
+            path: all.map { .init(position: $0.position, time: $0.time, afterGap: $0.afterGap, seen: $0.time <= 1.0 ? true : nil) },
+            shoulder: shoulder, view: .downTheLine, aspect: 1
+        ))
+        #expect(emptyDown.path == nil && emptyDown.pathMissing == .tooFewPoints)
+        #expect(emptyDown.plane == nil && emptyDown.planeMissing == .tooFewPoints)
         #expect(SwingObservations.SeenCount(seen: 3, filled: 0).isEnough == false, "fewer than four seen")
         #expect(SwingObservations.SeenCount(seen: 4, filled: 2).isEnough)
         #expect(SwingObservations.SeenCount(seen: 4, filled: 3).isEnough == false)

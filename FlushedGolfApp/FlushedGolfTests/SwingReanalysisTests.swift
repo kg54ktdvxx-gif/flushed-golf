@@ -154,6 +154,29 @@ struct SwingReanalysisTests {
         #expect(await SwingReanalysis.run(loose, modelContext: context, processor: processor) == .gone)
         #expect(processor.calls == 0)
     }
+
+    @Test("A chosen camera view is kept when the new analysis works, and put back when it fails")
+    func aChosenViewIsPutBackWhenTheAnalysisFails() async throws {
+        let swing = try analysedSwing()
+        swing.cameraAngle = nil
+        let processor = StubProcessor()
+        var viewAnalysedWith: String?
+        processor.analyse = { swing in
+            viewAnalysedWith = swing.cameraAngle
+            throw Unreadable()
+        }
+        #expect(await SwingReanalysis.changeView(of: swing, to: .downTheLine, modelContext: context, processor: processor) == .failed)
+        #expect(viewAnalysedWith == "dtl", "the analysis is given the view that was chosen")
+        #expect(swing.cameraAngle == nil, "a failed analysis leaves the view as it was")
+
+        processor.analyse = { swing in swing.analysisCache = Data("from behind".utf8) }
+        #expect(await SwingReanalysis.changeView(of: swing, to: .downTheLine, modelContext: context, processor: processor) == .analysed)
+        #expect(swing.cameraAngle == "dtl")
+        // Nothing to do: the same view again, and no view
+        #expect(await SwingReanalysis.changeView(of: swing, to: .downTheLine, modelContext: context, processor: processor) == nil)
+        #expect(await SwingReanalysis.changeView(of: swing, to: .unknown, modelContext: context, processor: processor) == nil)
+        #expect(swing.cameraAngle == "dtl")
+    }
 }
 
 // MARK: - How an analysis ends (audit A5, A7 and A8, 1 Dec 2026)

@@ -21,6 +21,8 @@ final class CaptureViewModel: AutoDetectionDelegate {
     var error: String?
     var captureSession: AVCaptureSession?
     var successMessage: String?
+    /// Swings filmed hands-free that could not be saved: Film says each aloud and shows it
+    private(set) var swingsNotSaved = 0
     var lastProcessedSwing: RecordedSwing?
 
     // MARK: - Club Selection
@@ -399,6 +401,11 @@ final class CaptureViewModel: AutoDetectionDelegate {
 
                 // saveRecording reports failure through `error` and leaves lastProcessedSwing unchanged
                 guard let saved = self.lastProcessedSwing, saved !== swingBeforeSave else {
+                    self.swingsNotSaved += 1
+                    // No swing points to the video, so nothing in the app would ever remove it: it
+                    // is held for a day, as a recording that was no swing is
+                    let kept = NotKeptRecordings.keep(url)
+                    FilmLog.note("swing NOT saved in the library: \(self.error ?? "unknown"); its video is \(kept == nil ? "gone" : "held for a day")")
                     UINotificationFeedbackGenerator().notificationOccurred(.error)
                     return
                 }
@@ -420,6 +427,7 @@ final class CaptureViewModel: AutoDetectionDelegate {
             } else {
                 appDebug(.camera, "📹 ViewModel: ⚠️ No video URL from auto-detection")
                 self.error = "Failed to save auto-detected swing"
+                self.swingsNotSaved += 1
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
             }
 
@@ -848,7 +856,13 @@ final class CaptureViewModel: AutoDetectionDelegate {
             // Save to SwiftData
             AppLog.storage.debug("Inserting swing into SwiftData...")
             modelContext.insert(swing)
-            try modelContext.save()
+            do {
+                try modelContext.save()
+            } catch {
+                // The golfer is told it wasn't saved: left inserted, the next save would keep it
+                modelContext.delete(swing)
+                throw error
+            }
             AppLog.storage.info("Swing saved with ID: \(swing.id, privacy: .public)")
 
             // Mark as processing

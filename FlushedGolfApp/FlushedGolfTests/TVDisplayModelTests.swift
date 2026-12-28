@@ -27,6 +27,17 @@ final class TVDisplayModelTests: XCTestCase {
         XCTAssertFalse(TVDisplayModel().showOnTV, "turned off, it stays off next time")
     }
 
+    /// The TV's own screen came with iOS 27; on iOS 26 nothing in the app may promise it (28 Dec 2026)
+    func testOnlyIOS27PromisesTheTVItsOwnScreen() {
+        if #available(iOS 27.0, *) {
+            XCTAssertTrue(TVSupport.hasOwnScreen)
+        } else {
+            XCTAssertFalse(TVSupport.hasOwnScreen)
+        }
+        XCTAssertTrue(WelcomeView.anywhereText(tvHasOwnScreen: true).contains("Connect an Apple TV and the camera"))
+        XCTAssertTrue(WelcomeView.anywhereText(tvHasOwnScreen: false).contains("Mirror your iPhone"))
+    }
+
     func testAvailabilityIsTheSystemsAnswer() {
         let model = TVDisplayModel()
         XCTAssertFalse(model.isAvailable)

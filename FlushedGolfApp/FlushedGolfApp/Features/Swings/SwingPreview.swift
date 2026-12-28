@@ -42,7 +42,9 @@ struct SwingPreview: Codable, Equatable, Sendable {
     /// 14: the findings' wording after the golf research (the owner's decisions D5 and D6, 5 Dec
     /// 2026; Docs/COACH_WORDING_2026-12-01.md §8)
     /// 15: over the top's directions mirrored for a left-handed golfer (6 Dec 2026)
-    static let currentVersion = 15
+    /// 17: the measure says why a check from behind wasn't made and whether the swing was filmed at 240, for the session readout (8 Dec 2026)
+    /// 18: the tour study's figure is no longer in the finding; whether nothing stood out (25 Dec 2026)
+    static let currentVersion = 18
     /// Plenty for a tile; keeps the saved preview to a few kilobytes
     static let maximumPoints = 120
 
@@ -68,6 +70,10 @@ struct SwingPreview: Codable, Equatable, Sendable {
     var finding: String?
     /// What to work on, or what to keep; nil with no swing found
     var action: String?
+    /// Whether the tempo was measured and nothing stood out: then a tip against the golfer's own usual tempo, which
+    /// changes as swings are added and so isn't saved here, takes the place of `action`. Nil with no
+    /// swing found.
+    var nothingStandsOut: Bool?
     /// The club the findings were worked out for. A swing whose club is changed afterwards is not
     /// this preview's any more, and gets a new one.
     var club: String?
@@ -155,6 +161,7 @@ struct SwingPreview: Codable, Equatable, Sendable {
             foundSwing: clubSwing != nil,
             finding: words?.finding,
             action: words?.action,
+            nothingStandsOut: observations.map { $0.tempo != nil && SwingCoaching.written(for: $0).focus == .keep },
             club: club,
             addressTime: clubSwing?.takeaway.time,
             measure: observations.map(RepMeasure.init)
@@ -233,7 +240,10 @@ struct SwingPreview: Codable, Equatable, Sendable {
         }
         return SwingObservations.measure(
             swing: swing, path: path, shoulder: shoulder, addressGrip: grip, view: view, aspect: aspect, club: club, leaving: leaving,
-            isLeftHanded: isLeftHanded
+            isLeftHanded: isLeftHanded,
+            // Until 8 Dec 2026 this was not passed, so every swing was told to film at 240
+            // frames a second, the ones filmed at 240 too
+            frameRate: fps
         )
     }
 

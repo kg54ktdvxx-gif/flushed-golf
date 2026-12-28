@@ -228,14 +228,17 @@ public struct TemporalClubInterpolator: Sendable {
     /// Interpolates club head detections at the given target frames only.
     ///
     /// A gap between two consecutive detections is filled when its duration is at most
-    /// `maxGapSeconds`, both endpoints are confident enough, and every target inside it
+    /// `maxGapSeconds` (or it lies in a stretch of `joining`), both endpoints are confident enough, and every target inside it
     /// passes physics validation (all-or-nothing per gap).
     ///
     /// - Parameters:
     ///   - detections: Sparse club head detections (sorted by frameIndex).
     ///   - targets: Frames without a detection that may receive one (any order).
+    ///   - joining: Stretches, seconds, across which a gap is filled however long it is
     /// - Returns: Original detections + interpolated positions, sorted by frame index.
-    public func interpolate(_ detections: [Detection], targets: [Target]) -> InterpolationResult {
+    public func interpolate(
+        _ detections: [Detection], targets: [Target], joining: [ClosedRange<TimeInterval>] = []
+    ) -> InterpolationResult {
         guard detections.count >= 2 else {
             return InterpolationResult(
                 allDetections: detections,
@@ -263,7 +266,8 @@ public struct TemporalClubInterpolator: Sendable {
             let duration = next.timestamp - current.timestamp
             guard duration > 0 else { continue }
 
-            if duration > config.maxGapSeconds {
+            let joined = joining.contains { $0.contains(current.timestamp) && $0.contains(next.timestamp) }
+            if duration > config.maxGapSeconds, !joined {
                 gapsSkipped += 1
                 FGLog.club.info("TemporalClubInterpolator: skip gap \(current.frameIndex)→\(next.frameIndex) \(String(format: "%.0f", duration * 1000)) ms > maxGapSeconds=\(String(format: "%.0f", config.maxGapSeconds * 1000)) ms")
                 continue

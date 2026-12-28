@@ -60,6 +60,13 @@ final class DesignSystemTests: XCTestCase {
         }
     }
 
+    /// Outdoors the picture behind a chip can be white: the dark layer alone must carry the words
+    /// (25 Dec 2026: the filming checks read about 2.4:1 against a pale sky)
+    func testWordsOnGlassCanBeReadOverAWhiteSky() {
+        let grey = UInt(((1 - Design.Palette.wordsDimAlpha) * 255).rounded())
+        XCTAssertGreaterThanOrEqual(contrast(Design.Hex.text, grey << 16 | grey << 8 | grey), 4.5)
+    }
+
     func testButtonLabelsCanBeReadOnTheirFills() {
         XCTAssertGreaterThanOrEqual(contrast(Design.Hex.ground, Design.Hex.accent), 4.5, "the green button's label")
         XCTAssertGreaterThanOrEqual(contrast(Design.Hex.ground, Design.Hex.text), 4.5, "the Play button's symbol")

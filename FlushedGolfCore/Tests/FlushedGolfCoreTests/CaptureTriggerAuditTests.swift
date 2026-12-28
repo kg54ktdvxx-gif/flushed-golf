@@ -17,9 +17,10 @@ import Testing
 
 @Suite("Capture trigger audit")
 struct CaptureTriggerAuditTests {
-    @Test("Print when live capture would have started recording")
+    @Test("Print when live capture would have started recording",
+          .enabled(if: ProcessInfo.processInfo.environment["CAPTURE_TRIGGER_FILES"] != nil, "a tool: set CAPTURE_TRIGGER_FILES"))
     func audit() throws {
-        guard let files = ProcessInfo.processInfo.environment["CAPTURE_TRIGGER_FILES"] else { return }
+        let files = ProcessInfo.processInfo.environment["CAPTURE_TRIGGER_FILES"] ?? ""
         // Seconds of video kept from before the trigger (150 frames at 240 fps, CameraService)
         let preRoll = 150.0 / 240.0
         var lines: [String] = []

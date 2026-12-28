@@ -6,8 +6,7 @@ import XCTest
 /// A long recording gives up its swings (`SwingSplitter`). Run on one of the owner's recordings
 /// of 20 Nov 2026, which is kept outside git: without it the test is skipped.
 final class SwingSplitterTests: XCTestCase {
-    private static let repository = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let repository = KeptOutsideGit.root
 
     func testTheOrientationIsReadFromTheTracksTransform() {
         XCTAssertEqual(SwingSplitter.orientation(for: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 1080, ty: 0)), .right)

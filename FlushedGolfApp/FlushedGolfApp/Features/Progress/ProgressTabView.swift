@@ -13,6 +13,7 @@
 // their wording are ProgressSummary.swift.
 
 import Charts
+import FlushedGolfCore
 import SwiftData
 import SwiftUI
 
@@ -34,13 +35,17 @@ struct ProgressTabView: View {
         NavigationStack {
             ScrollView {
                 if !swings.isEmpty {
-                    VStack(spacing: 14) {
+                    VStack(spacing: Design.Space.gap) {
                         clubFilter
                         Group {
                             // What the golfer is working on, when a focus is set
                             FocusRow(refresh: swings.count)
                             WeekCard(week: week, club: filter == .all ? nil : filter.title)
-                            TempoCard(points: ProgressSummary.tempoByDay(measured))
+                            TempoCard(
+                                points: ProgressSummary.tempoByDay(measured.filter { $0.view == week.tempoView }),
+                                view: week.tempoView,
+                                ownBand: ProgressSummary.ownBand(measured, view: week.tempoView, now: .now)
+                            )
                             if let typical {
                                 TypicalSwingCard(
                                     swing: typical,
@@ -115,7 +120,11 @@ struct ProgressTabView: View {
 
     /// The swings as Progress counts them
     private var measured: [ProgressSummary.Swing] {
-        filteredSwings.map { ProgressSummary.Swing(id: $0.id, date: $0.recordedAt, tempo: Self.tempo($0)) }
+        filteredSwings.map {
+            ProgressSummary.Swing(
+                id: $0.id, date: $0.recordedAt, tempo: Self.tempo($0), view: $0.cameraView, isAnalysing: $0.isProcessing
+            )
+        }
     }
 
     private var week: ProgressSummary.Week {
@@ -166,9 +175,10 @@ private struct WeekCard: View {
     let week: ProgressSummary.Week
     /// The club the numbers are for, when a chip narrows them
     let club: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Design.Space.gap) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Last 7 Days")
                     .font(Design.TextStyle.headline)
@@ -181,46 +191,89 @@ private struct WeekCard: View {
                         .foregroundStyle(Design.Palette.secondText)
                 }
             }
-            // Four across while each is whole; then two rows of two; and at the largest text
-            // sizes one under another, where a label may wrap. Each keeps its own width in the
-            // row: in equal columns "average tempo" was cut short.
+            // In a row while each is whole; then two to a row; and at the largest text sizes one
+            // under another, where a label may wrap. Each keeps its own width in the row: in equal
+            // columns "average tempo" was cut short.
+            let stats = shownStats
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 0) {
-                    stat(.swings)
-                    Spacer(minLength: Design.Space.gap)
-                    stat(.sessions)
-                    Spacer(minLength: Design.Space.gap)
-                    stat(.tempo)
-                    Spacer(minLength: Design.Space.gap)
-                    stat(.spread)
+                    ForEach(Array(stats.enumerated()), id: \.element) { index, item in
+                        if index > 0 { Spacer(minLength: Design.Space.gap) }
+                        stat(item)
+                    }
                 }
                 Grid(alignment: .leading, horizontalSpacing: Design.Space.gap, verticalSpacing: Design.Space.gap) {
-                    GridRow {
-                        stat(.swings).frame(maxWidth: .infinity, alignment: .leading)
-                        stat(.sessions).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    GridRow {
-                        stat(.tempo).frame(maxWidth: .infinity, alignment: .leading)
-                        stat(.spread).frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach(Array(stride(from: 0, to: stats.count, by: 2)), id: \.self) { first in
+                        GridRow {
+                            ForEach(stats[first ..< min(first + 2, stats.count)], id: \.self) { item in
+                                stat(item).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
                 }
                 VStack(alignment: .leading, spacing: Design.Space.gap) {
-                    ForEach(Stat.allCases, id: \.self) { stat($0, whole: false) }
+                    ForEach(stats, id: \.self) { stat($0, whole: false) }
                 }
             }
-            if let note = ProgressText.note(week) {
-                Text(note)
-                    .font(Design.TextStyle.note)
-                    .foregroundStyle(Design.Palette.secondText)
-                    .fixedSize(horizontal: false, vertical: true)
+            // The facts under the figures, one to a row with its symbol, across a hairline
+            let facts = ProgressText.facts(week)
+            if !facts.isEmpty {
+                DesignHairline()
+                    .padding(.vertical, 2)
+                VStack(alignment: .leading, spacing: Design.Space.tight) {
+                    ForEach(facts, id: \.text) { fact in
+                        Label {
+                            Text(fact.text)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            if let symbol = Self.symbol(fact.kind) {
+                                Image(symbol: symbol)
+                            }
+                        }
+                    }
+                }
+                .font(Design.TextStyle.detail)
+                .foregroundStyle(Design.Palette.secondText)
+                // At the accessibility sizes the symbols took a quarter of the row: words only
+                .labelStyle(FactLabelStyle(symbols: !typeSize.isAccessibilitySize))
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("progress.week.facts")
             }
         }
         .designCard(raised: false)
         .accessibilityIdentifier("progress.week")
     }
 
+    /// A fact's symbol beside its words, or the words alone
+    private struct FactLabelStyle: LabelStyle {
+        let symbols: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            if symbols {
+                DefaultLabelStyle().makeBody(configuration: configuration)
+            } else {
+                configuration.title
+            }
+        }
+    }
+
+    private static func symbol(_ kind: ProgressText.Fact.Kind) -> Design.Symbol? {
+        switch kind {
+        case .view: .cameraView
+        case .notMeasured: .notFound
+        case .analysing: .info
+        case .meaning: .info
+        case .empty: nil
+        }
+    }
+
     private enum Stat: CaseIterable {
         case swings, sessions, tempo, spread
+    }
+
+    /// "Swing to swing" only once it can be told: until 8 Dec 2026 it stood as a bare dash
+    private var shownStats: [Stat] {
+        Stat.allCases.filter { $0 != .spread || ProgressSummary.showsSpread(week) }
     }
 
     private func words(_ stat: Stat) -> (value: String, label: String) {
@@ -260,14 +313,34 @@ private struct WeekCard: View {
 
 // MARK: - TempoCard
 
-/// Tempo by practice day, against the band typical of tour players
+/// Tempo by practice day, of the swings filmed one way. Where the build may show W3 (the owner's
+/// builds until a golf coach reviews it), the band is the golfer's own usual for that view
+/// (decision C6, 7 Dec 2026); otherwise there is no band, only a line at 3:1 (25 Dec 2026).
 private struct TempoCard: View {
     let points: [ProgressSummary.TempoPoint]
+    let view: DetectedCameraView
+    /// The golfer's own usual for `view`; nil with too few swings
+    let ownBand: ClosedRange<Double>?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// W3, where it is shown with the golfer's own band
+    private var ownCaption: String? {
+        ownBand == nil ? nil : TempoByView.shown(TempoByView.Words.band(view), to: CoachPreview.audience)
+    }
+
+    /// The golfer's own band where the build may show it; nil: the line at 3:1
+    private var shownBand: ClosedRange<Double>? { ownCaption == nil ? nil : ownBand }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Design.Space.gap) {
+            // The latest figure beside the title; under it at the accessibility sizes, where beside
+            // it "backswing" broke over two lines
+            let header = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: Design.Space.tight))
+                : AnyLayout(HStackLayout(alignment: .top))
+            header {
+                // The view as a quiet label under the title rather than on the end of the subtitle
+                VStack(alignment: .leading, spacing: 2) {
                     Text("Tempo")
                         .font(Design.TextStyle.headline)
                         .foregroundStyle(Design.Palette.text)
@@ -276,10 +349,17 @@ private struct TempoCard: View {
                         .font(Design.TextStyle.note)
                         .foregroundStyle(Design.Palette.secondText)
                         .accessibilityLabel("Backswing to downswing")
+                    if FilmedViewLabel.text(view) != nil {
+                        FilmedViewLabel(view: view)
+                            .padding(.top, 4)
+                            .accessibilityIdentifier("progress.tempo.view")
+                    }
                 }
-                Spacer(minLength: Design.Space.gap)
+                if !typeSize.isAccessibilitySize {
+                    Spacer(minLength: Design.Space.gap)
+                }
                 if let latest = points.last {
-                    VStack(alignment: .trailing, spacing: 0) {
+                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 0) {
                         Text(ProgressText.tempo(latest.ratio))
                             .font(Design.TextStyle.title)
                             .monospacedDigit()
@@ -301,10 +381,13 @@ private struct TempoCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 chart
-                Text("The shaded band is around 3:1, what a small study of tour professionals measured.")
-                    .font(Design.TextStyle.note)
+                Text(ownCaption ?? "The dashed line is 3:1, about what a small study of tour professionals measured.")
+                    .font(Design.TextStyle.detail)
                     .foregroundStyle(Design.Palette.secondText)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("progress.tempo.band")
+                // The owner's builds: W3 hasn't been reviewed by a golf coach yet
+                CoachPreviewNote(shows: ownCaption != nil && TempoByView.Words.band(view)?.isReviewed == false)
             }
         }
         .designCard(raised: false)
@@ -314,13 +397,19 @@ private struct TempoCard: View {
     /// The line in the text's colour, as the drawing has it: the green is the band's, what to aim at
     private var chart: some View {
         let days = ProgressSummary.chartDays(points, now: .now)
-        let band = ProgressSummary.tourBand
+        let band = shownBand ?? ProgressSummary.aroundTour
         return Chart {
-            RectangleMark(yStart: .value("Low", band.lowerBound), yEnd: .value("High", band.upperBound))
-                .foregroundStyle(Design.Palette.band)
-            RuleMark(y: .value("Tour", (band.lowerBound + band.upperBound) / 2))
-                .foregroundStyle(Design.Palette.bandLine)
-                .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 5]))
+            if let shownBand {
+                RectangleMark(yStart: .value("Low", shownBand.lowerBound), yEnd: .value("High", shownBand.upperBound))
+                    .foregroundStyle(Design.Palette.band)
+                RuleMark(y: .value("Middle", (shownBand.lowerBound + shownBand.upperBound) / 2))
+                    .foregroundStyle(Design.Palette.bandLine)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 5]))
+            } else {
+                RuleMark(y: .value("Tour", ProgressSummary.tourTempo))
+                    .foregroundStyle(Design.Palette.secondText)
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 5]))
+            }
             ForEach(points) { point in
                 LineMark(x: .value("Day", point.day, unit: .day), y: .value("Tempo", point.ratio))
                     .foregroundStyle(Design.Palette.text)
@@ -334,11 +423,20 @@ private struct TempoCard: View {
                     }
             }
         }
-        .chartYScale(domain: ProgressSummary.chartTempos(points))
+        .chartYScale(domain: ProgressSummary.chartTempos(points, band: band))
         .chartXScale(domain: days)
-        .chartYAxis(.hidden)
+        .chartYAxis {
+            // Whole tempos only, as the dates are written: until 8 Dec 2026 the side had no scale
+            AxisMarks(position: .trailing, values: ProgressSummary.chartTempoLabels(points, band: band, halves: !typeSize.isAccessibilitySize)) { value in
+                AxisValueLabel {
+                    if let ratio = value.as(Double.self) { Text(SwingText.tempo(ratio)) }
+                }
+                .font(Design.TextStyle.label)
+                .foregroundStyle(Design.Palette.secondText)
+            }
+        }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: ProgressSummary.labelStride(days))) { _ in
+            AxisMarks(values: .stride(by: .day, count: ProgressSummary.labelStride(days, labels: typeSize.isAccessibilitySize ? 2 : 4))) { _ in
                 AxisValueLabel(format: .dateTime.day().month(.abbreviated))
                     .font(Design.TextStyle.label)
                     .foregroundStyle(Design.Palette.secondText)

@@ -22,8 +22,11 @@ struct SessionCard<TileView: View>: View {
     /// While selecting: whether every swing shown here is picked, and what picks or unpicks
     /// them all (users' request, 5 Dec 2026: deleting a group of swings should be easier)
     var selectAll: (allPicked: Bool, toggle: () -> Void)?
+    /// Opens the session's readout; nil where it has none to open (a filter hides some of its
+    /// swings, or swings are being selected)
+    var onReadout: (() -> Void)?
     @ViewBuilder let tile: (SwingSession.Tile) -> TileView
-
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -56,6 +59,29 @@ struct SessionCard<TileView: View>: View {
                         selectAllButton(selectAll)
                     }
                 }
+            } else if let onReadout, CoachPreview.offersCoachScreens {
+                Button(action: onReadout) {
+                    // Under the summary at the accessibility sizes: beside it, the summary broke into syllables
+                    let line = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Design.Space.tight))
+                    line {
+                        summary
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // The summary's own size: it is on its line
+                        HStack(spacing: 4) {
+                            Text("Readout")
+                            Image(symbol: .forward).accessibilityHidden(true)
+                        }
+                        .font(Design.TextStyle.detailStrong)
+                        .foregroundStyle(Design.Palette.accent)
+                        .fixedSize()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("What this session showed")
+                .accessibilityIdentifier("session.readout")
             } else {
                 summary
             }
@@ -80,7 +106,10 @@ struct SessionCard<TileView: View>: View {
     }
 
     private var summary: some View {
-        Text(session.summary(starredOnly: starredOnly))
+        // "Average tempo 4:1" moves to the next line whole, except at the accessibility sizes, where
+        // it is wider than the card
+        let text = session.summary(starredOnly: starredOnly)
+        return Text(typeSize.isAccessibilitySize ? text : text.replacingOccurrences(of: "Average tempo ", with: "Average\u{a0}tempo\u{a0}"))
             .font(Design.TextStyle.detail)
             .foregroundStyle(Design.Palette.secondText)
             .fixedSize(horizontal: false, vertical: true)
@@ -124,6 +153,8 @@ struct SwingTile: View {
     /// As a row: the tile at the leading side, and beside it what the swing showed and what to
     /// work on, the two lines its own screen rests on (the owner, 20 Nov 2026)
     var asRow = false
+    /// As a row: the tempos of the library, to set this swing's against the golfer's own
+    var ownTempos = OwnTempos()
 
     /// Three tiles across, wherever swings are shown as a grid
     static var gridColumns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: gridSpacing), count: 3) }
@@ -135,6 +166,7 @@ struct SwingTile: View {
         let image = SwingThumbnail.image(for: swing)
         let aspect = image.map { $0.size.height > 0 ? $0.size.width / $0.size.height : 1 } ?? Self.fallbackAspect(swing)
         let preview = previews.preview(for: swing)
+        let ownCue = asRow && preview?.nothingStandsOut == true ? ownTempos.cue(for: swing) : nil
 
         HStack(alignment: .top, spacing: Design.Space.gap) {
         DesignSwingTile(
@@ -162,7 +194,7 @@ struct SwingTile: View {
         }
         .frame(width: asRow ? Self.rowTileWidth : nil)
         if asRow {
-            RowWords(lines: Self.rowLines(for: swing, number: number, preview: preview))
+            RowWords(lines: Self.rowLines(for: swing, number: number, preview: preview, ownCue: ownCue))
         }
         }
         .contentShape(Rectangle())
@@ -170,7 +202,7 @@ struct SwingTile: View {
             previews.prepare(swing, aspect: aspect, modelContext: modelContext)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText(preview) + (asRow ? Self.spokenFindings(for: swing, preview: preview) : ""))
+        .accessibilityLabel(accessibilityText(preview) + (asRow ? Self.spokenFindings(for: swing, preview: preview, ownCue: ownCue) : ""))
         .accessibilityHint(isPicked == nil ? hint : "")
     }
 
@@ -186,7 +218,7 @@ struct SwingTile: View {
         var action: String?
     }
 
-    static func rowLines(for swing: RecordedSwing, number: Int, preview: SwingPreview?) -> RowLines {
+    static func rowLines(for swing: RecordedSwing, number: Int, preview: SwingPreview?, ownCue: String? = nil) -> RowLines {
         var title = ["Swing \(number)", swing.recordedAt.formatted(date: .omitted, time: .shortened)]
         if let club = swing.club { title.append(SwingText.shortClubName(club)) }
         // What the golfer said of it before seeing it, in a practice session ("call it first")
@@ -204,12 +236,24 @@ struct SwingTile: View {
         guard preview.foundSwing else {
             return RowLines(title: name, finding: "No swing was found in this video.", action: "Open it to see why.")
         }
-        return RowLines(title: name, finding: preview.finding ?? "", action: preview.action)
+        let words = Self.words(for: swing, preview: preview, ownCue: ownCue)
+        return RowLines(title: name, finding: words.finding ?? "", action: words.action)
     }
 
-    private static func spokenFindings(for swing: RecordedSwing, preview: SwingPreview?) -> String {
+    /// The preview's two lines, or the tip against the golfer's own usual tempo in their place, as the
+    /// swing's review says them
+    private static func words(for swing: RecordedSwing, preview: SwingPreview, ownCue: String?) -> (finding: String?, action: String?) {
+        guard let ownCue, let ratio = swing.decodedMetrics?.tempoRatio else { return (preview.finding, preview.action) }
+        return (ReviewSummary.offOwnFinding(Double(ratio)), ownCue)
+    }
+
+    private static func spokenFindings(for swing: RecordedSwing, preview: SwingPreview?, ownCue: String?) -> String {
         guard !swing.isProcessing, let preview, preview.foundSwing else { return "" }
-        return [preview.finding, preview.action].compactMap { $0 }.filter { !$0.isEmpty }.map { ". " + $0 }.joined()
+        // A finding that already ends a sentence ("…the usual range.") takes a space, not a second full stop
+        let words = words(for: swing, preview: preview, ownCue: ownCue)
+        return [words.finding, words.action].compactMap { $0 }.filter { !$0.isEmpty }.reduce("") { text, part in
+            text + (text.last.map { ".!?".contains($0) } == true ? " " : ". ") + part
+        }
     }
 
     /// Held back from analysis for now (a pause between swings, or the session's end)

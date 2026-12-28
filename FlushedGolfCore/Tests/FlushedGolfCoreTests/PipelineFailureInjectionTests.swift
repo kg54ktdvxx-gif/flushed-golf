@@ -958,7 +958,7 @@ final class PipelineFailureInjectionTests: XCTestCase {
         let frames = createMockVideoFrames(count: 30, frameRate: 30.0)
         let source = MockFrameSource(frames: frames)
 
-        // Pose fails but club + phase succeed
+        // Pose fails but the club succeeds
         let pipeline = SwingAnalysisPipeline(
             poseService: FailingPose2DService(),
             clubService: MockClubDetectionService(),
@@ -980,12 +980,40 @@ final class PipelineFailureInjectionTests: XCTestCase {
         // Assert — pipeline completes despite pose failures
         XCTAssertFalse(result.frames.isEmpty, "Frames should be present")
 
-        // Club and phase should still be populated despite pose failure
+        // The club should still be followed despite pose failure
         let framesWithClub = result.frames.values.count(where: { $0.club?.clubHead != nil })
         XCTAssertGreaterThan(framesWithClub, 0, "Club detections should still work when pose fails")
+    }
 
-        let framesWithPhase = result.frames.values.count(where: { $0.phase != nil })
-        XCTAssertGreaterThan(framesWithPhase, 0, "Phase detections should still work when pose fails")
+    // MARK: - Test 8b: No Swing Found, No Phases
+
+    /// With no swing found from the club, no frame has a phase: not the pose's guesses (made until
+    /// 6 Dec 2026 and stored with the swing) and not a phase service's Pass 1 labels.
+    /// TestResults/swing3-no-swing-2026-12/README.md
+    func testNoSwingFound_NoFrameHasAPhase() async throws {
+        let frames = createMockVideoFrames(count: 60, frameRate: 30.0)
+        // A body on every frame (enough for the old pose guesses), a phase service that labels
+        // every frame, and no club
+        let pipeline = createPipeline(
+            poseService: MockPose2DService(),
+            clubService: NilClubDetectionService(),
+            phaseService: MockSwingPhaseService(totalFrames: 60)
+        )
+
+        let result = try await pipeline.analyze(
+            source: MockFrameSource(frames: frames),
+            frameRate: 30.0,
+            clubType: .unknown,
+            displayOrientation: .portrait,
+            completionConfig: .disabled
+        )
+
+        XCTAssertNil(result.clubSwing, "no club, so no swing found")
+        XCTAssertFalse(result.frames.isEmpty)
+        XCTAssertGreaterThanOrEqual(result.frames.values.count(where: { $0.pose != nil }), 10, "the body was seen")
+        let phased = result.frames.values.filter { $0.phase != nil }.map(\.frameIndex).sorted()
+        XCTAssertEqual(phased, [], "no frame has a phase without a found swing")
+        XCTAssertEqual(result.metrics?.tempoRatio ?? 0, 0, "no swing timing")
     }
 
     // MARK: - Test 9: Error Code Uniqueness

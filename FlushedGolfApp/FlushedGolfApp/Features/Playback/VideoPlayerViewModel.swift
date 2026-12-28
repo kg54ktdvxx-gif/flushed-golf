@@ -741,6 +741,12 @@ final class VideoPlayerViewModel {
         }
     }
 
+    /// An analysis is stored and it is the one read: only then is "no swing" known. A swing not
+    /// analysed yet has been "read" too, with nothing in it.
+    var hasReadAStoredAnalysis: Bool {
+        hasReadAnalysis && analysisStored == analysisRead && (swing.analysisCache != nil || swing.clubs != nil)
+    }
+
     /// Reads the swing's analysis again when it is not the one read last.
     ///
     /// A view model is kept and handed out again for the same swing (`ViewModelStore`), and it

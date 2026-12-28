@@ -3,8 +3,8 @@
 // FlushedGolfCore
 // The club head from what moves in the picture, as a second source beside the detector.
 //
-// Runs once the swing is found. It reads the swing's frames again (0.4 s before the top to 0.6 s
-// after impact, about 1.4 s), turns them grey, and hands them to `MotionHeadFinder`. What comes
+// Runs once the swing is found. It reads the swing's frames again (0.4 s before the top, 0.6 s face
+// on in slow motion, to 0.6 s after impact, about 1.4 s), turns them grey, and hands them to `MotionHeadFinder`. What comes
 // back changes the club path's measurements in two ways:
 //   - a detector head with nothing changing under it, while the path has the club somewhere else,
 //     is dropped (on 15 Nov 2026: the top of a net post, from behind, for much of an iron's downswing);
@@ -112,6 +112,21 @@ struct MotionHeadStage {
     /// More of the picture changing than this, frame to frame, and the camera is not still
     static let maxChangedShare = 0.12
     static let before: TimeInterval = 0.4
+    /// Face on it starts earlier: with the club level the detector marks a driver's shaft for its
+    /// head, against the trees, and until 25 Dec 2026 those marks came before the stage began (two
+    /// of three drivers of 17 Nov, up to a quarter of a club's length down the shaft for 0.1 to
+    /// 0.2 s). Looked at on the 12 face-on range swings' frames: 0.6 s mends both and leaves none
+    /// worse; 0.7 and 0.9 s mend no more. Not from behind: there the head passes in front of the
+    /// golfer at that moment and his arm and shoulder, which move with it, were taken for it.
+    static let beforeFaceOn: TimeInterval = 0.6
+    /// Only in slow motion: with the same clips at 60 and 30 frames a second the earlier start put
+    /// both drivers' path up to a club's length off halfway back (25 Dec 2026; 120 and 240 were
+    /// looked at and are right).
+    static let earlierFrom = 100.0
+    /// How long before the top it starts; a view not known starts as from behind
+    static func before(_ view: DetectedCameraView, frameRate: Double) -> TimeInterval {
+        view == .faceOn && frameRate >= earlierFrom ? beforeFaceOn : before
+    }
     static let after: TimeInterval = 0.6
     /// The finder works on the picture shrunk until the club is this many pixels long (never
     /// enlarged). Its cost goes with the number of pixels: at full size a far golfer's swing
@@ -130,12 +145,14 @@ struct MotionHeadStage {
     ///   - clubLength: The club's length in the picture as it reads at address, frame heights (display)
     ///   - longestReach: The longest it read from the hands on the way back, frame heights; nil
     ///     when not measured
+    ///   - before: How long before the top the stretch looked at starts, seconds
     func run(
         source: any FrameSource,
         frames: [Frame],
         swing: SwingFinder.Swing,
         clubLength: CGFloat,
         longestReach: CGFloat? = nil,
+        before: TimeInterval,
         frameRate: Double,
         displayOrientation: VideoOrientation
     ) async throws -> Output {
@@ -153,7 +170,7 @@ struct MotionHeadStage {
         let step = configuration.frameStep
 
         // The stretch looked at, as a run of consecutive frame numbers
-        let wantedFrames = frames.filter { $0.timestamp >= swing.top.time - Self.before && $0.timestamp <= swing.impact.time + Self.after }
+        let wantedFrames = frames.filter { $0.timestamp >= swing.top.time - before && $0.timestamp <= swing.impact.time + Self.after }
         guard let first = wantedFrames.first, let last = wantedFrames.last, last.index > first.index else { return skip("no frames around the swing") }
         let wanted = first.index ... last.index
         // The models need not have run on every frame, but often enough to say where the hands are

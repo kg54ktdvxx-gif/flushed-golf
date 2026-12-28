@@ -281,3 +281,14 @@ extension RecordedSwing {
         set { club = newValue?.rawValue }
     }
 }
+
+// MARK: - Camera view
+
+extension RecordedSwing {
+    /// Where the camera stood: set in Film, changed on Swings, or detected by the analysis when
+    /// it was empty (`VideoProcessingService`); `.unknown` when none of them set it. Tempo is
+    /// compared only within one view (`TempoByView`).
+    var cameraView: DetectedCameraView {
+        DetectedCameraView(rawValue: cameraAngle ?? "") ?? .unknown
+    }
+}

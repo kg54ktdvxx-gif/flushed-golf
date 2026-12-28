@@ -58,58 +58,12 @@ enum PipelineStagePostImpact {
 
         // --- Stage 4: Impact Refinement ---
         let impactRefinementStart = CFAbsoluteTimeGetCurrent()
-        // COORDINATE SPACE: Impact refinement uses display-space club/pose positions for velocity.
         // A found swing's impact is the head's arrival at address (±1 frame on the reviewed clips)
-        // or the strike sound; peak image speed falls 4–7 frames earlier at 211 fps. Refine only
-        // model-labelled impacts.
+        // or the strike sound; peak image speed falls 4–7 frames earlier at 211 fps, so it is not
+        // refined. With no swing found there is no impact: until 6 Dec 2026 a guessed one (from the
+        // phase labels) was moved to the frame of peak head speed here.
         if let swing = context.clubSwing {
             FGLog.pipeline.info("Impact from the found swing: f\(swing.impact.frameIndex, privacy: .public) (no velocity refinement)")
-        } else if let initialImpact = SwingAnalysisPipeline.keyFrame(of: .impact, in: frameMap) {
-            let refinedImpactIndex = refineImpactFrame(
-                initialFrameIndex: initialImpact.frameIndex,
-                frameMap: frameMap,
-                windowSize: 15
-            )
-
-            if refinedImpactIndex != initialImpact.frameIndex {
-                FGLog.pipeline
-                    .info(
-                        "Impact refined: frame \(initialImpact.frameIndex) → \(refinedImpactIndex) (delta: \(refinedImpactIndex - initialImpact.frameIndex))"
-                    )
-                // Remove .impact from old frame
-                if let oldFrame = frameMap[initialImpact.frameIndex] {
-                    let oldPhase = SwingPhaseDetection(
-                        frameIndex: oldFrame.frameIndex,
-                        timestamp: oldFrame.timestamp,
-                        phase: .midDownswing,
-                        confidence: oldFrame.phase?.confidence ?? 0.0,
-                        boundingBox: oldFrame.phase?.boundingBox,
-                        allConfidences: oldFrame.phase?.allConfidences ?? [:]
-                    )
-
-                    var updated = oldFrame
-                    updated.pixelBuffer = nil
-                    updated.phase = oldPhase
-                    frameMap[initialImpact.frameIndex] = updated
-                }
-
-                // Set new frame as impact
-                if let newFrame = frameMap[refinedImpactIndex] {
-                    let newPhase = SwingPhaseDetection(
-                        frameIndex: newFrame.frameIndex,
-                        timestamp: newFrame.timestamp,
-                        phase: .impact,
-                        confidence: 1.0,
-                        boundingBox: newFrame.phase?.boundingBox,
-                        allConfidences: newFrame.phase?.allConfidences ?? [:]
-                    )
-
-                    var updated = newFrame
-                    updated.pixelBuffer = nil
-                    updated.phase = newPhase
-                    frameMap[refinedImpactIndex] = updated
-                }
-            }
         }
 
         timing.recordImpactRefinement(startTime: impactRefinementStart)
@@ -302,41 +256,6 @@ enum PipelineStagePostImpact {
 
     // MARK: - Private Helpers
 
-    /// Finds the frame with maximum 2D club head velocity within a window.
-    ///
-    /// Impact occurs at peak club head speed — the frame just before ball contact
-    /// causes deceleration. Uses full 2D velocity magnitude (not Y-axis only)
-    /// because horizontal motion is significant in both face-on and DTL views.
-    private static func refineImpactFrame(initialFrameIndex: Int, frameMap: [Int: FrameData], windowSize: Int) -> Int {
-        let start = initialFrameIndex - windowSize
-        let end = initialFrameIndex + windowSize
-
-        var maxVelocity: Float = 0
-        var impactFrame = initialFrameIndex
-
-        for i in start ..< end {
-            guard let current = frameMap[i], let next = frameMap[i + 1] else { continue }
-
-            guard let p1 = getClubHeadPosition(in: current),
-                  let p2 = getClubHeadPosition(in: next) else { continue }
-
-            let dt = Float(next.timestamp - current.timestamp)
-            guard dt > 0.0001 else { continue }
-
-            // 2D velocity magnitude — captures both horizontal and vertical motion
-            let dx = p2.x - p1.x
-            let dy = p2.y - p1.y
-            let velocity = sqrt(dx * dx + dy * dy) / dt
-
-            if velocity > maxVelocity {
-                maxVelocity = velocity
-                impactFrame = i + 1
-            }
-        }
-
-        return impactFrame
-    }
-
     /// Computes swing plane deviation during the downswing.
     private static func computeSwingPlaneDeviation(
         frameMap: [Int: FrameData],
@@ -417,19 +336,5 @@ enum PipelineStagePostImpact {
         }
 
         return (avgDeviation, maxDeviation, trend)
-    }
-
-    /// Returns the club head position (x, y) in normalized coordinates.
-    /// Prefers pose-derived club keypoints, falls back to YOLO detection bounding box.
-    private static func getClubHeadPosition(in frame: FrameData) -> (x: Float, y: Float)? {
-        if let head = frame.pose?.clubKeypoints?.clubHead {
-            return (head.x, head.y)
-        }
-
-        if let headComponent = frame.club?.clubHead {
-            return (Float(headComponent.boundingBox.midX), Float(headComponent.boundingBox.midY))
-        }
-
-        return nil
     }
 }

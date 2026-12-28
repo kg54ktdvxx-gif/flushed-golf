@@ -1,3 +1,5 @@
+import CoreMedia
+import CoreVideo
 @testable import FlushedGolf
 import FlushedGolfCore
 import SwiftData
@@ -54,5 +56,72 @@ final class FilmingUnderHeatTests: XCTestCase {
             XCTAssertTrue(model.showPoseOverlay, "the body keypoints go on at \(level)")
             XCTAssertTrue(model.showClubOverlay, "the club is still looked for at \(level)")
         }
+    }
+
+    // MARK: How often the camera looks for the body (25 Dec 2026)
+
+    func testLooksASecondInASession() {
+        XCTAssertEqual(CameraService.sessionLooks(close: true, fewerWhileWaiting: false), 60)
+        XCTAssertEqual(CameraService.sessionLooks(close: true, fewerWhileWaiting: true), 60, "a swing is never looked at less, however hot")
+        XCTAssertEqual(CameraService.sessionLooks(close: false, fewerWhileWaiting: false), 15)
+        XCTAssertEqual(CameraService.sessionLooks(close: false, fewerWhileWaiting: true), 12)
+    }
+
+    /// With fewer looks the end of address is noticed later, so the camera's clips start sooner
+    func testTheCameraStartsItsClipsSoonerThanTheWatcherAlone() async {
+        let leadIn = await CameraService().watcher.configuration.leadIn
+        XCTAssertEqual(leadIn, LiveSwingWatcher.Configuration().leadIn + 0.2, accuracy: 0.001)
+    }
+
+    func testEcoModeOnAWarmPhoneLooksLessBetweenSwings() async throws {
+        let camera = CameraService()
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 6, "before a session")
+        await camera.limitLooks(forHeat: .serious, slower: true)
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 6, "heat does not speed up the looks before a session")
+        try await camera.enableAutoDetection()
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 12)
+        await camera.limitLooks(forHeat: .nominal, slower: true)
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 15, "cool again")
+        await camera.limitLooks(forHeat: .serious, slower: false)
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 15, "Eco Mode off: heat changes nothing")
+        await camera.disableAutoDetection()
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 6)
+    }
+
+    /// Frames through the camera's own callback: few looks at address, many once the hands go back
+    func testTheCameraLooksCloselyFromTheTakeaway() async throws {
+        let camera = CameraService()
+        func look(at time: Double) -> LiveSwingTrack.Look {
+            // Hands under the hips for a second, then up to the shoulders in the next 0.8 s
+            let height = time < 1 ? -0.3 : min(1.0, -0.3 + (time - 1) * 1.6)
+            return (time, LivePose(wrists: [CGPoint(x: 0.5, y: 0.5 - height * 0.06)], shoulderY: 0.44, hipY: 0.5))
+        }
+        await camera.useFileLooks((0 ..< 480).map { look(at: Double($0) / 240) })
+        try await camera.enableAutoDetection()
+
+        var picture: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &picture)
+        let buffer = try XCTUnwrap(picture)
+        var format: CMVideoFormatDescription?
+        CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: buffer, formatDescriptionOut: &format)
+        let description = try XCTUnwrap(format)
+
+        var rates: [(time: Double, looks: Double)] = []
+        for frame in 0 ..< 440 {
+            var timing = CMSampleTimingInfo(
+                duration: CMTime(value: 1, timescale: 240), presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 240), decodeTimeStamp: .invalid
+            )
+            var sample: CMSampleBuffer?
+            CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: buffer, formatDescription: description, sampleTiming: &timing, sampleBufferOut: &sample)
+            camera.handleVideo(try XCTUnwrap(sample))
+            try await Task.sleep(for: .milliseconds(2))
+            rates.append((Double(frame) / 240, camera.looksNow.withLock { $0 }))
+        }
+        await camera.disableAutoDetection()
+
+        XCTAssertTrue(rates.filter { $0.time < 1 }.allSatisfy { $0.looks == 15 }, "at address")
+        // The hands pass the mark at 1.25 s; the next look at fifteen a second is within 0.07 s
+        XCTAssertTrue(rates.filter { $0.time > 1.5 }.allSatisfy { $0.looks == 60 }, "from the takeaway: \(rates.first { $0.looks == 60 }?.time ?? -1)")
+        XCTAssertEqual(camera.looksNow.withLock { $0 }, 6, "the session is over")
     }
 }

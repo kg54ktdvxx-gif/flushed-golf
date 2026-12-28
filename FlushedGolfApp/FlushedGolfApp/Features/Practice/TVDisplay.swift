@@ -15,6 +15,9 @@
 // Docs/Research/TV_AIRPLAY_APPLE_GUIDANCE_2026-11-19.md). Until 19 Nov the app used the UIKit
 // form through a hidden view controller and a scene delegate, and never read the availability,
 // so the help sheet always said no TV was connected.
+//
+// iOS 26 has no scene accessory, so there a TV can only copy the phone: `TVSupport` says which, and
+// the help sheet, its row in Settings and the welcome tour's words follow it (28 Dec 2026).
 
 import AVFoundation
 import FlushedGolfCore
@@ -22,6 +25,35 @@ import os
 import SwiftData
 import SwiftUI
 import UIKit
+
+// MARK: - TVSupport
+
+/// Whether this iPhone can give a TV its own screen. Before iOS 27 a mirrored TV is a copy of the phone.
+enum TVSupport {
+    nonisolated static var hasOwnScreen: Bool {
+        if #available(iOS 27.0, *) { true } else { false }
+    }
+}
+
+extension View {
+    /// Offers `screen` to a connected TV and passes on whether one is there. Before iOS 27 it does
+    /// nothing, so the TV stays a copy of the phone.
+    @ViewBuilder
+    func tvAccessory(
+        isEnabled: Binding<Bool>,
+        onAvailabilityChange: @escaping @MainActor (Bool) -> Void,
+        @ViewBuilder screen: @escaping () -> some View
+    ) -> some View {
+        if #available(iOS 27.0, *) {
+            sceneAccessory {
+                ExternalNonInteractiveAccessory(isEnabled: isEnabled) { screen() }
+                    .onAvailabilityChange { onAvailabilityChange($0) }
+            }
+        } else {
+            self
+        }
+    }
+}
 
 // MARK: - TVDisplayModel
 
@@ -191,10 +223,13 @@ struct TVPracticeView: View {
                         // Feel first: the swing is not shown until the golfer has said, or the time is up
                         VStack(spacing: unit * 3) {
                             hint(PracticeSessionController.CallItFirst.question, unit: unit)
-                            Text(PracticeSessionController.CallItFirst.hint)
-                                .font(.system(size: unit * 2.6, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.6))
-                                .multilineTextAlignment(.center)
+                            // Only while the buttons act
+                            if model.showsHandsFreeHint {
+                                Text(PracticeSessionController.CallItFirst.hint)
+                                    .font(.system(size: unit * 2.6, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.6))
+                                    .multilineTextAlignment(.center)
+                            }
                         }
                     } else if let swing = model.swing {
                         TVSwingReplay(swing: swing, rate: Self.replayRate, again: model.replayAgainCount)
@@ -277,7 +312,8 @@ struct TVPracticeView: View {
 
             Spacer(minLength: 0)
 
-            if model.showsHandsFreeHint, model.swing != nil {
+            // Not during the question, when the same buttons answer it
+            if model.showsHandsFreeHint, !model.isAskingCall, model.swing != nil {
                 Text(PracticeSessionController.HandsFree.hint)
                     .font(.system(size: unit * 2.6, weight: .medium))
                     .foregroundStyle(.white.opacity(0.6))
@@ -546,10 +582,7 @@ struct TVHelpSheet: View {
         }
         // Only to ask the system whether a TV is there: never enabled, so the TV keeps showing
         // a copy of the phone while this sheet is up
-        .sceneAccessory {
-            ExternalNonInteractiveAccessory(isEnabled: .constant(false)) { EmptyView() }
-                .onAvailabilityChange { model.availabilityChanged($0) }
-        }
+        .tvAccessory(isEnabled: .constant(false), onAvailabilityChange: { model.availabilityChanged($0) }) { EmptyView() }
         .designSheet(title: "Replays on a TV") { dismiss() }
         .presentationDetents([.medium, .large])
     }
@@ -610,6 +643,8 @@ enum TVTrace {
 
         init(scene: UIWindowScene) {
             super.init()
+            // A scene of its own on the TV exists only from iOS 27 (`TVSupport`)
+            guard #available(iOS 27.0, *) else { return }
             link = scene.displayLink(target: self, selector: #selector(tick(_:)))
             link?.add(to: .main, forMode: .common)
         }

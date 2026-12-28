@@ -18,7 +18,7 @@ extension View {
     /// Glass for words over video. Apple: the regular glass where there is text to read; the clear
     /// one only for symbols over a rich picture.
     func readableGlass(in shape: some Shape) -> some View {
-        background(Design.Palette.glassDim, in: shape)
+        background(Design.Palette.wordsDim, in: shape)
             .glassEffect(.regular, in: shape)
     }
 }
@@ -59,6 +59,8 @@ struct GlassTool: Identifiable {
     let id: String
     let title: String
     let symbol: Design.Symbol
+    /// What VoiceOver says where the title is a short form: "Strobe" is spoken "Strobe Effect"
+    var spokenTitle: String? = nil
     /// A tool that stays on (Strobe Effect) is drawn in the accent colour while it is
     var isOn: Bool? = nil
     let action: () -> Void
@@ -83,6 +85,7 @@ struct GlassToolColumn: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(tool.spokenTitle ?? tool.title)
                 .accessibilityValue(tool.isOn.map { $0 ? "On" : "Off" } ?? "")
                 .accessibilityIdentifier("review.tool.\(tool.id)")
             }
@@ -141,21 +144,27 @@ struct DashedLineGlyph: View {
     }
 }
 
-/// A word or two on the video: a check passed, a thing to put right
+/// A word or two on the video: a check passed, a thing to put right. The words are always in the
+/// text's own colour, to be read over a bright sky; the colour is the symbol's, or a dot's.
 struct GlassChip: View {
     let text: String
     var symbol: Design.Symbol?
-    var tint: Color = Design.Palette.text
+    var tint: Color?
 
     var body: some View {
         HStack(spacing: 6) {
             if let symbol {
                 Image(symbol: symbol)
+                    .foregroundStyle(tint ?? Design.Palette.text)
+            } else if let tint {
+                Circle()
+                    .fill(tint)
+                    .frame(width: 8, height: 8)
             }
             Text(text)
         }
         .font(Design.TextStyle.detailStrong)
-        .foregroundStyle(tint)
+        .foregroundStyle(Design.Palette.text)
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 14)

@@ -25,6 +25,10 @@ final class AppNavigation {
     /// Import was chosen in the tab bar: ask Photos or Files
     var isChoosingImport = false
 
+    /// The pickers, opened from that choice or from + on Swings (`HomeActions` shows them)
+    var isPickingPhotos = false
+    var isPickingFiles = false
+
     /// The tab bar's choice. Swings and Progress are places; Import and Film act.
     var tabChoice: AppTab {
         get { selectedTab }

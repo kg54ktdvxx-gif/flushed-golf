@@ -3,7 +3,7 @@
 // FlushedGolf - Swings: home
 //
 // Every recorded or imported swing, newest first, as practice sessions: a card per session (the
-// day, the time, "6 swings · Irons · Tempo 3.4:1") holding three swing tiles across, each with its
+// day, the time, "6 swings · Irons · Average tempo 3½:1") holding three swing tiles across, each with its
 // club path drawn. Touch and hold a tile to star it, change its club or view, or delete it.
 //
 // Rebuilt on the design system in R5 of Docs/REDESIGN_PLAN_2026-11-19.md, as drawn in R3 ("Home
@@ -18,6 +18,7 @@
 import FlushedGolfCore
 import PhotosUI
 import SwiftData
+import StoreKit
 import SwiftUI
 
 // MARK: - SwingsView
@@ -31,6 +32,7 @@ struct SwingsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppNavigation.self) private var navigation
     @Environment(NavigationRouter.self) private var router
+    @Environment(\.requestReview) private var requestReview
 
     @State private var path: [RecordedSwing] = []
     @State private var searchText = ""
@@ -38,6 +40,7 @@ struct SwingsView: View {
     @State private var swingToDelete: RecordedSwing?
     @State private var importer = SwingImporter()
     @State private var previews = SwingPreviewStore()
+    @State private var readout: SwingSession?
     @State private var showSettings = false
     @State private var showReport = false
     /// One swing to a row with what it showed, or three tiles across (the owner chose rows, 20 Nov 2026)
@@ -75,6 +78,11 @@ struct SwingsView: View {
                 .toolbar(isSelecting || !path.isEmpty ? .hidden : .visible, for: .tabBar)
                 .toolbar { toolbar }
                 .sheet(isPresented: $showSettings) { SettingsSheet() }
+                .sheet(item: $readout) { session in
+                    SessionReadoutSheet(
+                        swings: session.tiles.map(\.swing), when: "\(session.dayTitle) · \(session.timeRange)", previews: previews
+                    )
+                }
                 .fullScreenCover(isPresented: $showReport) {
                     ProgressTabView()
                         .environment(navigation)
@@ -91,6 +99,26 @@ struct SwingsView: View {
                 .onChange(of: importer.jobs.contains(where: \.isActive)) { _, isImporting in
                     if !isImporting { hidWaiting = false }
                 }
+                // Back on the list after a review: the moment to ask for a rating, if enough has
+                // been seen (`ReviewRequest`); never during UI tests or while clips are imported
+                .onChange(of: path.isEmpty) { _, backOnList in
+                    guard backOnList, Self.mayAskForRating else { return }
+                    Task { @MainActor in
+                        // Decided once the review has closed: the review counts its own swing as it
+                        // goes, after the list is already showing (asking straight away missed the
+                        // third swing, 8 Dec 2026)
+                        try? await Task.sleep(for: .seconds(1))
+                        let reviewRequest = ReviewRequest()
+                        guard reviewRequest.shouldAsk else { return }
+                        guard path.isEmpty, !importer.jobs.contains(where: \.isActive) else {
+                            AppLog.ui.notice("Rating: not asked, a swing reopened or clips are importing")
+                            return
+                        }
+                        reviewRequest.markAsked()
+                        AppLog.ui.notice("Rating: asked iOS for the review prompt")
+                        requestReview()
+                    }
+                }
                 .fullScreenCover(item: $comparePair) { pair in
                     CompareView(primary: pair.primary, secondary: pair.secondary)
                 }
@@ -100,7 +128,6 @@ struct SwingsView: View {
                         .environment(router)
                 }
                 .modifier(arrivals)
-                .modifier(deleteQuestions)
                 .sheet(isPresented: $importer.isAskingClub, onDismiss: {
                     // Swiped away: the batch is dropped, as with the close button
                     if !importer.pendingBatch.isEmpty { importer.cancelPending() }
@@ -113,6 +140,16 @@ struct SwingsView: View {
                 .fullScreenCover(isPresented: $showTVPreview) { TVPreviewDebugView() }
             #endif
         }
+    }
+
+    /// No rating prompt during UI tests. Development only: `--allow-review-prompt` lets the verify
+    /// skill check it under `--uitesting` (8 Dec 2026)
+    private static var mayAskForRating: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        #if DEBUG
+            if arguments.contains("--allow-review-prompt") { return true }
+        #endif
+        return !arguments.contains("--uitesting")
     }
 
     // MARK: - Search, layout and Select
@@ -165,7 +202,9 @@ struct SwingsView: View {
     // MARK: - The list
 
     private var list: some View {
-        ScrollView {
+        // Once for the whole list, not once for each row
+        let ownTempos = showsRows ? OwnTempos(swings) : OwnTempos()
+        return ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ImportCards(importer: importer)
                     .padding(.horizontal, Design.Space.margin)
@@ -182,9 +221,10 @@ struct SwingsView: View {
                     ForEach(sessions) { session in
                         SessionCard(
                             session: session, starredOnly: filter == .starred, asRows: showsRows,
-                            selectAll: isSelecting ? selectAll(of: session.tiles.map(\.swing.id)) : nil
+                            selectAll: isSelecting ? selectAll(of: session.tiles.map(\.swing.id)) : nil,
+                            onReadout: isSelecting || session.tiles.count != session.total ? nil : { readout = session }
                         ) { tile in
-                            tileView(tile)
+                            tileView(tile, ownTempos: ownTempos)
                         }
                         .padding(.horizontal, Design.Space.margin)
                     }
@@ -215,8 +255,10 @@ struct SwingsView: View {
             }
         } else {
             ToolbarItem(placement: .topBarLeading) {
-                Button {
-                    navigation.isChoosingImport = true
+                Menu {
+                    ForEach(ImportSource.allCases) { source in
+                        Button { navigation.pick(from: source) } label: { Label(source.title, symbol: source.symbol) }
+                    }
                 } label: {
                     Label("Import a video", symbol: .add)
                 }
@@ -247,7 +289,7 @@ struct SwingsView: View {
 
     /// A tile: opens the swing, or in Select mode picks it
     @ViewBuilder
-    private func tileView(_ tile: SwingSession.Tile) -> some View {
+    private func tileView(_ tile: SwingSession.Tile, ownTempos: OwnTempos) -> some View {
         if isSelecting {
             let isPicked = selection.contains(tile.swing.id)
             Button {
@@ -257,17 +299,32 @@ struct SwingsView: View {
                     selection.insert(tile.swing.id)
                 }
             } label: {
-                SwingTile(swing: tile.swing, number: tile.number, previews: previews, isPicked: isPicked, asRow: showsRows)
+                SwingTile(swing: tile.swing, number: tile.number, previews: previews, isPicked: isPicked, asRow: showsRows, ownTempos: ownTempos)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isPicked ? .isSelected : [])
         } else {
             NavigationLink(value: tile.swing) {
-                SwingTile(swing: tile.swing, number: tile.number, previews: previews, asRow: showsRows)
+                SwingTile(swing: tile.swing, number: tile.number, previews: previews, asRow: showsRows, ownTempos: ownTempos)
             }
             .buttonStyle(.plain)
             .matchedTransitionSource(id: tile.swing.id, in: transitionNamespace)
             .contextMenu { tileMenu(tile.swing) }
+            // Asked of this swing's own tile, and by its number: asked of the whole screen, the
+            // question came up at the top, pointing at another swing (found 8 Dec 2026)
+            .confirmationDialog(
+                "Delete Swing \(tile.number)?",
+                isPresented: Binding(
+                    get: { swingToDelete?.id == tile.swing.id },
+                    set: { if !$0, swingToDelete?.id == tile.swing.id { swingToDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Delete swing", role: .destructive) { delete(tile.swing) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("The video and its analysis are removed from this iPhone.")
+            }
         }
     }
 
@@ -450,12 +507,21 @@ struct SwingsView: View {
             ) { starSelection(!allStarred) },
             DesignBarAction(
                 id: "library.deleteSelected", title: "Delete", symbol: .delete, tint: Design.Palette.danger,
-                isEnabled: !selection.isEmpty
+                isEnabled: !selection.isEmpty,
+                question: DesignBarQuestion(
+                    title: selection.count == 1 ? "Delete this swing?" : "Delete \(selection.count) swings?",
+                    message: selection.count == 1
+                        ? "The video and its analysis are removed from this iPhone."
+                        : "The videos and their analysis are removed from this iPhone.",
+                    confirm: selection.count == 1 ? "Delete swing" : "Delete \(selection.count) swings",
+                    isPresented: $confirmDeleteSelection,
+                    onConfirm: deleteSelection
+                )
             ) { confirmDeleteSelection = true },
         ])
     }
 
-    /// The newer of the two is "this swing" (yellow), the older the other (blue)
+    /// The newer of the two is "this swing" (blue), the older the other (gold; `CompareModel`)
     private func compareSelection() {
         let pair = picked
         guard pair.count == 2 else { return }
@@ -503,15 +569,10 @@ struct SwingsView: View {
     /// analysis stay.
     private func changeView(of swing: RecordedSwing, to view: DetectedCameraView) {
         guard view != .unknown, swing.cameraAngle != view.rawValue, !swing.isProcessing else { return }
-        let previous = swing.cameraAngle
-        swing.cameraAngle = view.rawValue
         ViewModelStore.shared.removeViewModel(for: swing.id)
         let processor = services.videoProcessor
         Task {
-            if await SwingReanalysis.run(swing, modelContext: modelContext, processor: processor) == .failed {
-                swing.cameraAngle = previous
-                try? modelContext.save()
-            }
+            await SwingReanalysis.changeView(of: swing, to: view, modelContext: modelContext, processor: processor)
         }
     }
 
@@ -567,54 +628,6 @@ struct SwingsView: View {
         }
     }
 
-    // MARK: - Deleting
-
-    private var deleteQuestions: DeleteQuestions {
-        DeleteQuestions(
-            count: selection.count,
-            confirmSelection: $confirmDeleteSelection,
-            swingToDelete: $swingToDelete,
-            onDeleteSelection: deleteSelection,
-            onDelete: { delete($0) }
-        )
-    }
-
-    private struct DeleteQuestions: ViewModifier {
-        let count: Int
-        @Binding var confirmSelection: Bool
-        @Binding var swingToDelete: RecordedSwing?
-        let onDeleteSelection: () -> Void
-        let onDelete: (RecordedSwing) -> Void
-
-        func body(content: Content) -> some View {
-            content
-                .confirmationDialog(
-                    count == 1 ? "Delete this swing?" : "Delete \(count) swings?",
-                    isPresented: $confirmSelection,
-                    titleVisibility: .visible
-                ) {
-                    Button(count == 1 ? "Delete swing" : "Delete \(count) swings", role: .destructive, action: onDeleteSelection)
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("The videos and their analysis are removed from this iPhone.")
-                }
-                .confirmationDialog(
-                    "Delete this swing?",
-                    isPresented: Binding(
-                        get: { swingToDelete != nil },
-                        set: { if !$0 { swingToDelete = nil } }
-                    ),
-                    titleVisibility: .visible,
-                    presenting: swingToDelete
-                ) { swing in
-                    Button("Delete swing", role: .destructive) { onDelete(swing) }
-                    Button("Cancel", role: .cancel) {}
-                } message: { _ in
-                    Text("The video and its analysis are removed from this iPhone.")
-                }
-        }
-    }
-
     // MARK: - Development
 
     #if DEBUG
@@ -625,6 +638,9 @@ struct SwingsView: View {
         private func launchForDevelopment() {
             guard !Self.didLaunchForDevelopment else { return }
             Self.didLaunchForDevelopment = true
+            if ProcessInfo.processInfo.arguments.contains("--allow-review-prompt") {
+                ReviewRequest().prepareForVerification()
+            }
             if let url = SwingImporter.launchImportURL {
                 importer.start(fileURL: url, modelContext: modelContext)
             } else if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--open-swing"),
@@ -645,6 +661,28 @@ struct SwingsView: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--tv-preview") {
                 showTVPreview = true
+            } else if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--open-screen"),
+                      index + 1 < ProcessInfo.processInfo.arguments.count {
+                // Development only: a screen reached by taps, opened for checking it without them
+                // (verify-flushedgolf, 6 Dec 2026). Tempo Trainer and Focus are one tap into Settings.
+                switch ProcessInfo.processInfo.arguments[index + 1] {
+                case "settings": showSettings = true
+                case "report": showReport = true
+                case "readout":
+                    // `--readout-session 2`: the second session down; the newest without it
+                    let arguments = ProcessInfo.processInfo.arguments
+                    let number = arguments.firstIndex(of: "--readout-session").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil } ?? 1
+                    readout = sessions.indices.contains(number - 1) ? sessions[number - 1] : sessions.first
+                case "film": navigation.startFilming() // the set-up guide first, unless --uitesting
+                case "compare":
+                    // The two newest swings, the newer as "this swing", as Compare from Select does
+                    var newest = FetchDescriptor<RecordedSwing>(sortBy: [SortDescriptor(\.recordedAt, order: .reverse)])
+                    newest.fetchLimit = 2
+                    if let two = try? modelContext.fetch(newest), two.count == 2 {
+                        comparePair = ComparePair(primary: two[0], secondary: two[1])
+                    }
+                default: break
+                }
             }
         }
     #endif

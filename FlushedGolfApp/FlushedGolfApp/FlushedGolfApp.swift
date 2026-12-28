@@ -96,6 +96,9 @@ struct FlushedGolfApp: App {
                             forcesFirstOpen = false
                         }
                     }
+                    // On iOS 26 hiding home from VoiceOver leaves its tab bar within reach (28 Dec 2026)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
                     .transition(.opacity)
                     .zIndex(1)
                 }

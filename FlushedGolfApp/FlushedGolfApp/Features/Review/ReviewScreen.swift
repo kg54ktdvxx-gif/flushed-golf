@@ -32,6 +32,8 @@ final class ReviewPresenter {
     var wantsFilm = false
     var strike = false
     var tempoTrainer = false
+    /// How to Film, from a video where no swing was found
+    var howToFilm = false
     /// Strobe Effect: the club heads made once for this swing, shared by the video and Share
     let strobe = ReviewStrobe()
 }
@@ -80,6 +82,8 @@ struct ReviewScreen: View {
     @State private var detent: PresentationDetent = .height(ReviewLayout.restSheetHeight)
     /// The sheet's top edge on the screen, as it reports it; nil until it has
     @State private var sheetTop: CGFloat?
+    /// Half the screen, less what the sheet's height leaves out below: the middle stop's height
+    @State private var middleStop: CGFloat = 0
     /// Where that edge is at rest, from the screen's size
     @State private var restTopSeen: CGFloat = 0
 
@@ -153,6 +157,22 @@ struct ReviewScreen: View {
         if isDrawing { return ReviewLayout.drawSheetHeight + 30 * (min(textScale, 1.4) - 1) }
         let scale = min(textScale, 1.75)
         return ReviewLayout.restSheetHeight + 130 * (scale - 1) + (sheetNote == nil ? 0 : ReviewLayout.noteHeight * scale)
+            + (offersHowToFilm ? ReviewLayout.howToFilmHeight : 0)
+    }
+
+    /// With no swing found, the sheet at rest has a way on: How to Film
+    private var offersHowToFilm: Bool {
+        // Not `observations`, which measures the whole swing: this is read on every frame of a drag
+        viewModel.clubSwing == nil && viewModel.hasReadAStoredAnalysis && ReviewRest.state(
+            foundSwing: false, isProcessing: swing.isProcessing,
+            hasReadAnalysis: viewModel.hasReadAnalysis, failed: swing.analysisFailure != nil
+        ) == .noSwing
+    }
+
+    /// The video and the tools over it answer while the sheet is no higher than this. At the largest
+    /// text the resting sheet is taller than the middle stop, and Back must still work.
+    private var usableThrough: PresentationDetent {
+        middleStop > 0 && restHeight >= middleStop - 8 ? .height(restHeight) : .medium
     }
 
     /// Below half the swing with a measured club head, the path is mostly filled in: say so, with
@@ -163,7 +183,7 @@ struct ReviewScreen: View {
         // A club that left the picture is said in the findings, with what to change
         guard viewModel.clubSwing != nil, viewModel.clubLeaving == nil, let tracked, tracked < Self.lowTracking else { return nil }
         let percent = Int((tracked * 100).rounded())
-        return "The club was followed for only \(percent)% of the swing, so parts of the path are filled in. Film closer or in brighter light."
+        return "The club was followed for only \(percent)% of the swing, so parts of the path are filled in. Keep the whole club in the picture, in good light."
     }
 
     /// With no swing found, why not is the screen's main line, so it stays; any other note can be
@@ -186,7 +206,12 @@ struct ReviewScreen: View {
         if analysingAgain { return ReviewText.analysingAgain }
         guard !swing.isProcessing else { return nil }
         if analyseAgainFailed { return ReviewText.analyseAgainFailed }
-        if noteStays { return viewModel.analysisNotice }
+        if noteStays {
+            // Failed with nothing stored: the notice would say it is analysed at the next launch,
+            // and it isn't. The sheet says it failed, and what to do.
+            if swing.analysisFailure != nil, !viewModel.hasReadAStoredAnalysis { return nil }
+            return viewModel.analysisNotice
+        }
         return noteDismissed ? nil : viewModel.analysisNotice ?? trackingNote
     }
 
@@ -238,6 +263,7 @@ struct ReviewScreen: View {
             .frame(width: container.width, height: container.height, alignment: .topLeading)
             .ignoresSafeArea()
             .onChange(of: restTop, initial: true) { _, new in restTopSeen = new }
+            .onChange(of: container.height / 2 - insets.bottom, initial: true) { _, new in middleStop = new }
             .task {
                 try? await Task.sleep(for: .seconds(SwipeHint.shownFor))
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { swipeHintShown = false }
@@ -274,15 +300,17 @@ struct ReviewScreen: View {
                 raise: raise,
                 isDrawing: isDrawing,
                 note: sheetNote,
+                offersHowToFilm: offersHowToFilm,
                 onDismissNote: noteDismissal,
                 thumbnails: filmstrip.images,
                 stills: stills,
                 showPhaseMarkers: $showPhaseMarkers,
                 drawingState: drawingState,
+                onChooseView: analysingAgain || swing.isProcessing ? nil : { chooseView($0) },
                 onTop: { sheetTop = $0 }
             )
             .presentationDetents(isDrawing ? [.height(restHeight)] : [.height(restHeight), .medium, .large], selection: $detent)
-            .presentationBackgroundInteraction(isDrawing ? .enabled : .enabled(upThrough: .medium))
+            .presentationBackgroundInteraction(isDrawing ? .enabled : .enabled(upThrough: usableThrough))
             .presentationContentInteraction(.scrolls)
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(Design.Radius.sheet)
@@ -303,9 +331,18 @@ struct ReviewScreen: View {
             // Half speed to start with, as today's review screen does
             viewModel.setPlaybackRate(0.5)
             detent = .height(restHeight)
+            #if DEBUG
+            // Development only: `--open-findings` opens with the findings pulled up, for a
+            // screenshot where taps can't be sent (the Duo, 7 Dec 2026)
+            if ProcessInfo.processInfo.arguments.contains("--open-findings") { detent = .large }
+            #endif
         }
         .onDisappear {
             router?.hideTabBar = false
+            // What was seen counts toward asking for a rating, from the Swings list (`ReviewRequest`)
+            let reviewRequest = ReviewRequest()
+            if viewModel.clubSwing != nil { reviewRequest.noteReviewed(swingWithPath: swing.id) }
+            if presenter.strobe.isOn, presenter.strobe.state == .ready { reviewRequest.noteStrobeSeen() }
             viewModel.cleanup()
         }
         .task(id: swing.id) {
@@ -570,8 +607,12 @@ struct ReviewScreen: View {
         // Only for swings filmed at 240 fps (the owner, 2 Dec 2026)
         if ReviewStrobe.isAvailable(frameRate: swing.frameRate, hasSwing: viewModel.clubSwing != nil) {
             let strobe = presenter.strobe
+            // One word in the rail, as its other tools: "Strobe Effect" set the rail's width and ran
+            // to both its edges (8 Dec 2026). The full name is still spoken, and is Share's.
+            let making = strobe.state == .making
             list.append(GlassTool(
-                id: "strobe", title: strobe.state == .making ? "Making…" : "Strobe Effect", symbol: .strobe, isOn: strobe.isOn
+                id: "strobe", title: making ? "Making…" : "Strobe", symbol: .strobe,
+                spokenTitle: making ? nil : "Strobe Effect", isOn: strobe.isOn
             ) { [viewModel, swing] in
                 strobe.toggle(videoURL: swing.videoURL, frameRate: swing.frameRate) { viewModel.analysisForExport }
             })
@@ -735,6 +776,24 @@ struct ReviewScreen: View {
         }
     }
 
+    /// The golfer's answer to "which camera view was it?" (the findings ask when it wasn't
+    /// recognised): the swing is analysed again with that view, shown as Analyse Again is.
+    private func chooseView(_ view: DetectedCameraView) {
+        guard !analysingAgain, !swing.isProcessing else { return }
+        analysingAgain = true
+        analyseAgainFailed = false
+        noteDismissed = false
+        let processor = services.videoProcessor
+        Task {
+            let outcome = await SwingReanalysis.changeView(of: swing, to: view, modelContext: modelContext, processor: processor)
+            analysingAgain = false
+            analyseAgainFailed = outcome == .failed
+            if let outcome, outcome != .gone {
+                UINotificationFeedbackGenerator().notificationOccurred(outcome == .analysed ? .success : .error)
+            }
+        }
+    }
+
     private func scheduleReload() {
         reloadTask?.cancel()
         reloadTask = Task {
@@ -888,15 +947,30 @@ private struct ReviewSheet: View {
     let isDrawing: Bool
     /// Something about this swing's analysis the golfer should know, shown at rest
     let note: String?
+    let offersHowToFilm: Bool
     /// Nil when the note stays: it is why no swing was found
     let onDismissNote: (() -> Void)?
     let thumbnails: [UIImage]
     let stills: ReviewStills
     @Binding var showPhaseMarkers: Bool
     @Bindable var drawingState: DrawingState
+    /// The golfer's answer to which camera view it was; nil while the swing is being analysed
+    let onChooseView: ((DetectedCameraView) -> Void)?
     let onTop: (CGFloat) -> Void
 
     @State private var scroll = ScrollPosition(edge: .top)
+    /// This swing's tempo against the golfer's own swings: the line at rest and the findings both
+    /// say what comes of it, so it is read here, once for both
+    @State private var againstOwn: TempoAgainstOwn?
+    @Environment(\.modelContext) private var modelContext
+
+    /// What `againstOwn` is read for: again after another analysis, camera view or club
+    private struct OwnKey: Equatable {
+        let id: UUID
+        let tempo: SwingObservations.Tempo?
+        let view: DetectedCameraView
+        let club: String?
+    }
 
     private var atRest: Bool { detent == restDetent }
 
@@ -920,6 +994,11 @@ private struct ReviewSheet: View {
         } action: { newTop in
             onTop(newTop)
         }
+        // Before the frame is drawn, not in a task after it: the line at rest would first say to keep
+        // a swing it then has a tip for
+        .onChange(of: OwnKey(id: swing.id, tempo: observations?.tempo, view: swing.cameraView, club: swing.club), initial: true) {
+            againstOwn = observations?.tempo.map { TempoAgainstOwn.load(swing, tempo: $0, in: modelContext) }
+        }
         .modifier(ReviewSheetPresentations(
             viewModel: viewModel, swing: swing, presenter: presenter,
             showPhaseMarkers: $showPhaseMarkers, drawingState: drawingState
@@ -930,20 +1009,24 @@ private struct ReviewSheet: View {
     private var findings: some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Design.Space.gap) {
-                    if atRest, let note {
+                    // Why no swing was found stays when the sheet is pulled up: nothing else says it
+                    if let note, atRest || offersHowToFilm {
                         DesignNote(text: note, onDismiss: onDismissNote)
                     }
                     if let observations {
                         if atRest {
-                            let written = SwingCoaching.written(for: observations)
+                            let written = SwingCoaching.written(for: observations, ownCue: againstOwn?.cue)
                             ReviewSummaryRow(
-                                finding: ReviewSummary.finding(observations, focus: written.focus),
+                                finding: ReviewSummary.finding(observations, focus: written.focus, offOwn: againstOwn?.cue != nil),
                                 action: ReviewSummary.action(cue: written.cue, focus: written.focus)
                             ) {
                                 detent = .medium
                             }
                         }
-                        ReviewFindingsContent(observations: observations, stills: stills, feelCall: swing.feelCall, swing: swing) {
+                        ReviewFindingsContent(
+                            observations: observations, stills: stills, feelCall: swing.feelCall, swing: swing, againstOwn: againstOwn,
+                            onChooseView: onChooseView
+                        ) {
                             viewModel.pause()
                             presenter.tempoTrainer = true
                         }
@@ -968,7 +1051,16 @@ private struct ReviewSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(minHeight: Design.Space.target)
+                            .accessibilityElement(children: .combine)
                             .accessibilityIdentifier("review.noSwing")
+                            if offersHowToFilm {
+                                Button("How to Film") {
+                                    viewModel.pause()
+                                    presenter.howToFilm = true
+                                }
+                                .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
+                                .accessibilityIdentifier("review.howToFilm")
+                            }
                         case .failed:
                             // Said once, and not tried again at every launch (audit A8, 1 Dec 2026)
                             VStack(alignment: .leading, spacing: 2) {
@@ -1000,7 +1092,9 @@ private struct ReviewSheet: View {
                 .padding(.bottom, 28)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: atRest)
             }
-            .scrollDisabled(atRest)
+            // With no swing found it scrolls at rest too: at the largest text the reason fills the
+            // sheet, and How to Film is under it
+            .scrollDisabled(atRest && !offersHowToFilm)
             .scrollPosition($scroll)
             // Back at rest the summary is what shows, wherever the findings were scrolled to
             .onChange(of: atRest) { _, resting in
@@ -1021,8 +1115,8 @@ private struct ReviewSheet: View {
 
 // MARK: - ReviewSheetPresentations
 
-/// Everything that opens over the review: Layers, Share, the compare picker and Compare, Strike
-/// and the Tempo trainer. They are presented from the findings sheet, because it is what is on top.
+/// Everything that opens over the review: Layers, Share, the compare picker and Compare, Strike,
+/// the Tempo trainer and How to Film. They are presented from the findings sheet, because it is what is on top.
 private struct ReviewSheetPresentations: ViewModifier {
     @Bindable var viewModel: VideoPlayerViewModel
     let swing: RecordedSwing
@@ -1078,6 +1172,9 @@ private struct ReviewSheetPresentations: ViewModifier {
         }
         .fullScreenCover(isPresented: $presenter.tempoTrainer) {
             TempoTrainerView()
+        }
+        .sheet(isPresented: $presenter.howToFilm) {
+            SetupGuideView(mode: .help) { presenter.howToFilm = false }
         }
     }
 }

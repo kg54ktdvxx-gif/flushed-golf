@@ -633,7 +633,7 @@ public struct MotionHeadFinder: Sendable {
     /// The path through the candidates.
     ///
     /// - Parameters:
-    ///   - frames: The frames looked at (0.4 s before the top to 0.6 s after impact)
+    ///   - frames: The frames looked at (`MotionHeadStage.before` the top to 0.6 s after impact)
     ///   - candidates: What `Extractor` found on each
     ///   - heads: The detector's heads, with `support` from `Extractor` where it was measured.
     ///     Heads one frame outside `frames` are used for the path's direction at its ends.

@@ -108,9 +108,7 @@ final class LiveClubFinderTests: XCTestCase {
     /// club head on the floor at the picture's lower right (22 Nov 2026, at home; the clip is the
     /// owner's and stays outside git, so this runs only where it is).
     func testTheRestingHeadIsFoundWhereItLiesOnFramesFromThePhone() async throws {
-        let clip = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("TestResults/phone-2026-11-22-tv-session/Documents/auto_swing_1795330774.966401.mov")
+        let clip = KeptOutsideGit.url("TestResults/phone-2026-11-22-tv-session/Documents/auto_swing_1795330774.966401.mov")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: clip.path), "The clip of 22 Nov 2026 is not on this Mac")
         try XCTSkipUnless(YOLOPoseClubDetectionService.isKeypointModelAvailable, "The club model is not built")
 

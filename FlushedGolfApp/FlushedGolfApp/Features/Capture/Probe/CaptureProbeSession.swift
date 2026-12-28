@@ -17,6 +17,7 @@ import UIKit
 // MARK: - CaptureProbeFormat
 
 /// One camera format with the probe's capability checks already evaluated.
+@available(iOS 27.0, *)
 struct CaptureProbeFormat: Identifiable, Hashable {
     /// Shutter durations the probe tests on every format, in seconds.
     static let testedShutters: [Double] = [1.0 / 500, 1.0 / 1000, 1.0 / 2000, 1.0 / 4000]
@@ -46,6 +47,7 @@ struct CaptureProbeFormat: Identifiable, Hashable {
 
 // MARK: - CaptureProbeShutter
 
+@available(iOS 27.0, *)
 enum CaptureProbeShutter: Hashable, CaseIterable, Identifiable {
     case auto
     case fixed(Double)
@@ -71,6 +73,7 @@ enum CaptureProbeShutter: Hashable, CaseIterable, Identifiable {
 
 // MARK: - CaptureProbeExposureSample
 
+@available(iOS 27.0, *)
 struct CaptureProbeExposureSample: Codable {
     let time: Double
     let exposureDuration: Double
@@ -82,6 +85,7 @@ struct CaptureProbeExposureSample: Codable {
 // MARK: - CaptureProbeClipRecord
 
 /// Sidecar JSON written next to every clip, so the Mac analysis knows exactly how it was shot.
+@available(iOS 27.0, *)
 struct CaptureProbeClipRecord: Codable {
     let recordedAt: Date
     let deviceModel: String
@@ -105,6 +109,7 @@ struct CaptureProbeClipRecord: Codable {
 
 // MARK: - CaptureProbeSettings
 
+@available(iOS 27.0, *)
 struct CaptureProbeSettings: Equatable {
     var formatID: Int?
     var shutter: CaptureProbeShutter = .auto
@@ -114,6 +119,7 @@ struct CaptureProbeSettings: Equatable {
 
 // MARK: - CaptureProbeLiveState
 
+@available(iOS 27.0, *)
 struct CaptureProbeLiveState: Equatable {
     var exposureDuration: Double = 0
     var iso: Float = 0
@@ -129,6 +135,7 @@ struct CaptureProbeLiveState: Equatable {
 // MARK: - CaptureProbeSession
 
 /// Owns the AVCaptureSession. All methods run on the session queue; results are delivered on the main actor.
+@available(iOS 27.0, *)
 final class CaptureProbeSession: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "com.flushedgolf.captureprobe")
@@ -463,6 +470,7 @@ final class CaptureProbeSession: NSObject, @unchecked Sendable {
 
 // MARK: - AVCaptureFileOutputRecordingDelegate
 
+@available(iOS 27.0, *)
 extension CaptureProbeSession: AVCaptureFileOutputRecordingDelegate {
     func fileOutput(
         _ output: AVCaptureFileOutput,
@@ -500,6 +508,7 @@ extension CaptureProbeSession: AVCaptureFileOutputRecordingDelegate {
 
 // MARK: - CaptureProbeError
 
+@available(iOS 27.0, *)
 enum CaptureProbeError: LocalizedError {
     case noFormat
     case configuration(String)

@@ -18,7 +18,36 @@ struct DesignBarAction: Identifiable {
     var isEnabled = true
     /// Read by VoiceOver when the action can't be used yet
     var hint: String?
+    /// Asked from this action's own button before a destructive action goes ahead
+    var question: DesignBarQuestion?
     let action: () -> Void
+}
+
+/// "Delete 3 swings?", asked beside the button that was tapped. Asked of the whole screen, iOS 27
+/// puts the question at the screen's top, away from the button (found 8 Dec 2026).
+struct DesignBarQuestion {
+    let title: String
+    let message: String
+    let confirm: String
+    let isPresented: Binding<Bool>
+    let onConfirm: () -> Void
+}
+
+private struct BarQuestion: ViewModifier {
+    let question: DesignBarQuestion?
+
+    func body(content: Content) -> some View {
+        if let question {
+            content.confirmationDialog(question.title, isPresented: question.isPresented, titleVisibility: .visible) {
+                Button(question.confirm, role: .destructive, action: question.onConfirm)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(question.message)
+            }
+        } else {
+            content
+        }
+    }
 }
 
 /// What can be done with the selected swings: a symbol with its name under it for each
@@ -46,6 +75,7 @@ struct DesignActionBar: View {
                 .disabled(!item.isEnabled)
                 .accessibilityHint(item.hint ?? "")
                 .accessibilityIdentifier(item.id)
+                .modifier(BarQuestion(question: item.question))
             }
         }
         .padding(.horizontal, Design.Space.tight)

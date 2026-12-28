@@ -21,27 +21,60 @@ struct FocusStatus: Equatable {
     let setAt: Date
     let sessions: [SessionTally]
     let progress: FocusProgress
+    /// The view a tempo focus counts; nil for the other focuses
+    let view: DetectedCameraView?
+    /// A tempo focus's reps filmed another way, counted apart
+    let apart: [TrainingFocusStore.ApartTally]
+    /// The newest session's first five swings against the focus (W1); nil when too few of them
+    /// could be judged, or there is no session yet
+    var latestFirstSwings: FirstSwings.Tally?
 
     /// Reps since the focus was set that couldn't be judged (the figure wasn't measured)
     var notJudged: Int { sessions.reduce(0) { $0 + $1.notJudged } }
+
+    /// W2 of the coach plan: which view a tempo focus counts, where the build may show it
+    func viewNote(for audience: CoachAudience) -> String? {
+        view.flatMap { TempoByView.shown(TempoByView.Words.focusCounted($0), to: audience) }
+    }
+
+    /// Whether `viewNote` shows text a golf coach hasn't reviewed yet
+    func viewNoteAwaitsReview(for audience: CoachAudience) -> Bool {
+        guard viewNote(for: audience) != nil, let view, let sentence = TempoByView.Words.focusCounted(view) else { return false }
+        return !sentence.isReviewed
+    }
 
     @MainActor
     static func load(_ focus: TrainingFocus, in context: ModelContext) async -> FocusStatus? {
         guard let kind = focus.focus else { return nil }
         let setAt = focus.setAt
+        // The baseline's 30 days too: a tempo focus works its baseline out again for its view
+        let from = setAt.addingTimeInterval(-TrainingFocusStore.baselineWindow)
         let descriptor = FetchDescriptor<RecordedSwing>(
-            predicate: #Predicate { $0.recordedAt >= setAt },
+            predicate: #Predicate { $0.recordedAt >= from },
             sortBy: [SortDescriptor(\.recordedAt)]
         )
         let swings = (try? context.fetch(descriptor)) ?? []
         let measures = await RepMeasures.load(swings, in: context)
-        let sessions = TrainingFocusStore.sessions(for: focus, swings: swings, measures: measures)
+        let tally = TrainingFocusStore.tally(for: focus, swings: swings, measures: measures)
+        var latestFirst = tally.firstSwings.last ?? nil
+        #if DEBUG
+            // Development only (`--focus-fake-first-swings 4,5`): the first-five line with these
+            // figures, for looking at it on the simulator, whose fixture session rightly has none
+            let arguments = ProcessInfo.processInfo.arguments
+            if let index = arguments.firstIndex(of: "--focus-fake-first-swings"), index + 1 < arguments.count {
+                let figures = arguments[index + 1].split(separator: ",").compactMap { Int($0) }
+                if figures.count == 2 { latestFirst = FirstSwings.Tally(start: setAt, met: figures[0], judged: figures[1]) }
+            }
+        #endif
         return FocusStatus(
             focus: kind,
             drill: focus.drill,
             setAt: setAt,
-            sessions: sessions,
-            progress: .make(baselineMet: focus.baselineMet, baselineJudged: focus.baselineJudged, sessions: sessions)
+            sessions: tally.sessions,
+            progress: .make(baselineMet: tally.baselineMet, baselineJudged: tally.baselineJudged, sessions: tally.sessions),
+            view: tally.view,
+            apart: tally.apart,
+            latestFirstSwings: latestFirst
         )
     }
 }
@@ -57,7 +90,7 @@ enum FocusText {
         guard let status else { return "Working it out…" }
         let progress = status.progress
         if progress.judgedSince == 0 {
-            return "No reps yet. Film with this focus and each swing counts as one."
+            return "No reps yet. Film with this focus: each swing the app can judge is a rep."
         }
         if progress.standing == .notEnough {
             return "\(tally(progress.metSince, progress.judgedSince)) so far. Too early to tell: \(FocusProgress.minimumReps) reps needed."
@@ -79,6 +112,90 @@ enum FocusText {
         progress.baselineJudged == 0
             ? "No swings in the 30 days before could be judged on this."
             : "In the 30 days before: \(tally(progress.baselineMet, progress.baselineJudged))."
+    }
+
+    /// "3 swings filmed face on are counted apart: 2 of 3 in range."
+    static func apart(_ apart: TrainingFocusStore.ApartTally) -> String {
+        "\(TempoByView.swings(apart.judged, apart.view)) \(apart.judged == 1 ? "is" : "are") counted apart: "
+            + "\(tally(apart.met, apart.judged)) in range."
+    }
+}
+
+// MARK: - FilmedViewLabel
+
+/// Which way the swings counted were filmed, as a quiet label beside a card's title ("Face on"):
+/// metadata, not a button, so no capsule (on iOS a filled capsule reads as a filter to tap).
+/// Nothing for a view that isn't known.
+struct FilmedViewLabel: View {
+    let view: DetectedCameraView
+
+    static func text(_ view: DetectedCameraView) -> String? {
+        switch view {
+        case .downTheLine: "From behind"
+        case .faceOn: "Face on"
+        case .unknown: nil
+        }
+    }
+
+    var body: some View {
+        if let text = Self.text(view) {
+            Label {
+                Text(text)
+            } icon: {
+                Image(symbol: .cameraView)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Design.Palette.secondText)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Filmed \(text.lowercased())")
+        }
+    }
+}
+
+// MARK: - FoldedNotes
+
+/// Notes behind a tap under a card's figures ("About these counts"): the reasons, not the
+/// figures. The whole row is the button, at least 44 points tall.
+struct FoldedNotes: View {
+    let title: String
+    /// Each note with its accessibility identifier
+    let notes: [(text: String, id: String)]
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { open.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Design.Palette.text)
+                    Spacer(minLength: 0)
+                    Image(symbol: .down)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Design.Palette.secondText)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: Design.Space.target)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(notes, id: \.id) { note in
+                        Text(note.text)
+                            .accessibilityIdentifier(note.id)
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(Design.Palette.secondText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
@@ -126,20 +243,43 @@ struct FocusDetailView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var status: FocusStatus?
     @State private var confirmStop = false
+
+    /// Whether the status was handed in, and so isn't loaded from the library
+    private let statusGiven: Bool
+
+    /// `status`: shown as it is, with nothing loaded; the snapshot tests draw the screen from one
+    /// they made. Without it the focus's own is loaded from the library.
+    init(focus: TrainingFocus, status: FocusStatus? = nil) {
+        self.focus = focus
+        statusGiven = status != nil
+        _status = State(initialValue: status)
+    }
+
+    /// At the accessibility text sizes things go one under another instead of side by side
+    private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                // Cards 12 apart, 20 under the heading (the owner, 7 Dec 2026: "very busy")
+                VStack(alignment: .leading, spacing: Design.Space.gap) {
                     if let kind = focus.focus {
                         heading(kind)
+                            .padding(.bottom, Design.Space.tight)
                     }
                     if let status {
                         progressCard(status)
                         nextStepCard(status)
                         if let drill = status.drill { drillCard(drill) }
+                        // The owner's builds: this screen shows advice a golf coach hasn't reviewed yet
+                        CoachPreviewNote(
+                            shows: MeasurementCards.focusAwaitsReview(drills: [status.drill].compactMap(\.self), for: CoachPreview.audience)
+                                || status.viewNoteAwaitsReview(for: CoachPreview.audience)
+                                || FirstSwings.awaitsReview(status.latestFirstSwings, for: CoachPreview.audience)
+                        )
                     } else {
                         ProgressView()
                             .frame(maxWidth: .infinity)
@@ -147,7 +287,7 @@ struct FocusDetailView: View {
                     }
                     Button("Stop Working on This", role: .destructive) { confirmStop = true }
                         .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
-                        .padding(.top, 8)
+                        .padding(.top, Design.Space.tight)
                         .accessibilityIdentifier("focus.stop")
                 }
                 .padding(.horizontal, Design.Space.margin)
@@ -178,7 +318,7 @@ struct FocusDetailView: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .task { status = await FocusStatus.load(focus, in: modelContext) }
+        .task { if !statusGiven { status = await FocusStatus.load(focus, in: modelContext) } }
     }
 
     private func heading(_ kind: CoachingNote.Focus) -> some View {
@@ -198,13 +338,27 @@ struct FocusDetailView: View {
         .padding(.top, 8)
     }
 
+    /// What counted: the sentence, the sessions' chart, the before-and-since figures as two tiles,
+    /// any reps kept apart, and the reasons behind "About these counts"
     private func progressCard(_ status: FocusStatus) -> some View {
         let progress = status.progress
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("Reps that counted")
-                .font(Design.TextStyle.headline)
-                .foregroundStyle(Design.Palette.text)
-                .accessibilityAddTraits(.isHeader)
+        // The reasons, not the figures: which view is counted (W2) and why a session misleads
+        let notes = [
+            status.viewNote(for: CoachPreview.audience).map { (text: $0, id: "focus.viewNote") },
+            MeasurementCards.sessionNote(for: CoachPreview.audience).map { (text: $0, id: "focus.sessionNote") },
+        ].compactMap(\.self)
+        return VStack(alignment: .leading, spacing: Design.Space.gap) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Design.Space.gap) {
+                    progressTitle
+                    Spacer(minLength: 0)
+                    if let view = status.view { FilmedViewLabel(view: view) }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    progressTitle
+                    if let view = status.view { FilmedViewLabel(view: view) }
+                }
+            }
             Text(FocusText.summary(status))
                 .font(.body)
                 .foregroundStyle(Design.Palette.text)
@@ -213,24 +367,78 @@ struct FocusDetailView: View {
             if !status.sessions.isEmpty {
                 chart(status)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(FocusText.baseline(progress))
-                if progress.judgedSince > 0 {
-                    Text("Since you set it: \(FocusText.tally(progress.metSince, progress.judgedSince)) in \(status.sessions.count == 1 ? "1 session" : "\(status.sessions.count) sessions").")
+            tiles(progress, sessions: status.sessions.count)
+            // W1: what the start of the latest session showed, where the build may say it
+            if let first = FirstSwings.shown(status.latestFirstSwings, to: CoachPreview.audience) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(FirstSwings.Words.heading)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Design.Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(first)
+                        .font(.subheadline)
+                        .foregroundStyle(Design.Palette.secondText)
+                        .accessibilityIdentifier("focus.firstSwings")
                 }
-                if status.notJudged > 0 {
-                    Text("\(status.notJudged == 1 ? "1 swing" : "\(status.notJudged) swings") couldn't be judged: the figure wasn't measured. They don't count either way.")
-                }
-                // The measurement cards (the owner's wording, 6 Dec 2026): a session's results mislead
-                Text(MeasurementCards.sessionNote)
-                    .accessibilityIdentifier("focus.sessionNote")
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .font(Design.TextStyle.note)
-            .foregroundStyle(Design.Palette.secondText)
-            .fixedSize(horizontal: false, vertical: true)
+            // Facts that come up now and then: reps of the other view, swings not judged
+            if !status.apart.isEmpty || status.notJudged > 0 {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(status.apart, id: \.view) { apart in
+                        Text(FocusText.apart(apart))
+                            .accessibilityIdentifier("focus.apart")
+                    }
+                    if status.notJudged > 0 {
+                        Text("\(status.notJudged == 1 ? "1 swing" : "\(status.notJudged) swings") couldn't be judged: the figure wasn't measured. They don't count either way.")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(Design.Palette.secondText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if !notes.isEmpty {
+                // The fold's row is 44 points tall, so its words sit 12 under the hairline
+                VStack(alignment: .leading, spacing: 0) {
+                    DesignHairline()
+                    FoldedNotes(title: "About these counts", notes: notes)
+                }
+            }
         }
         .designCard(raised: false)
         .accessibilityIdentifier("focus.progress")
+    }
+
+    private var progressTitle: some View {
+        Text("Reps that counted")
+            .font(Design.TextStyle.headline)
+            .foregroundStyle(Design.Palette.text)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The 30 days before and since it was set, side by side; one under the other at the
+    /// accessibility text sizes. Each reads as its sentence.
+    private func tiles(_ progress: FocusProgress, sessions: Int) -> some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Design.Space.tight))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        let since = progress.judgedSince > 0
+            ? "Since you set it: \(FocusText.tally(progress.metSince, progress.judgedSince)) in \(sessions == 1 ? "1 session" : "\(sessions) sessions")."
+            : "Since you set it: no reps yet."
+        return layout {
+            FocusTile(
+                label: "30 days before",
+                value: progress.baselineJudged == 0 ? "–" : FocusText.tally(progress.baselineMet, progress.baselineJudged),
+                detail: progress.baselineJudged == 0 ? "none could be judged" : nil
+            )
+            .accessibilityLabel(FocusText.baseline(progress))
+            FocusTile(
+                label: "Since you set it",
+                value: progress.judgedSince == 0 ? "–" : FocusText.tally(progress.metSince, progress.judgedSince),
+                detail: progress.judgedSince == 0 ? nil : (sessions == 1 ? "in 1 session" : "in \(sessions) sessions")
+            )
+            .accessibilityLabel(since)
+        }
     }
 
     /// Each session's share of reps that counted, with its count; the dashed line is the 30 days before
@@ -262,6 +470,10 @@ struct FocusDetailView: View {
             }
         }
         .frame(height: 160)
+        // The chart's own labels stop growing at the largest ordinary size: at the accessibility
+        // sizes the counts over the bars ran into each other and the bars were squeezed flat
+        // (seen in the snapshot pictures, 9 Dec 2026). The figures are in the text around it.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityLabel("Reps that counted in each session since you set this focus")
     }
 
@@ -286,34 +498,71 @@ struct FocusDetailView: View {
         .designCard(raised: false)
     }
 
+    /// The drill: what to do, how to make it harder or easier, then the care line and, for a tempo
+    /// drill, its note, quieter across a hairline
     private func drillCard(_ drill: SwingDrill) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Design.Space.gap) {
             Text(drill.title)
                 .font(Design.TextStyle.headline)
                 .foregroundStyle(Design.Palette.text)
                 .accessibilityAddTraits(.isHeader)
-            if let note = MeasurementCards.drillNote(drill) {
-                Text(note)
-                    .font(Design.TextStyle.note)
-                    .foregroundStyle(Design.Palette.secondText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Text(drill.instructions)
-                .font(.body)
-                .foregroundStyle(Design.Palette.text.opacity(0.9))
+                .font(.subheadline)
+                .foregroundStyle(Design.Palette.text)
                 .fixedSize(horizontal: false, vertical: true)
-            Group {
-                Text("Harder: ").bold() + Text(drill.progression)
-                Text("Easier: ").bold() + Text(drill.regression)
-                Text(drill.safety)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(Text("Harder:").bold()) \(drill.progression)")
+                Text("\(Text("Easier:").bold()) \(drill.regression)")
             }
             .font(.subheadline)
+            .foregroundStyle(Design.Palette.secondText)
+            .fixedSize(horizontal: false, vertical: true)
+            DesignHairline()
+            VStack(alignment: .leading, spacing: 6) {
+                Text(drill.safety)
+                if let note = MeasurementCards.drillNote(drill, for: CoachPreview.audience) {
+                    Text(note)
+                }
+            }
+            .font(Design.TextStyle.note)
             .foregroundStyle(Design.Palette.secondText)
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .designCard(raised: false)
         .accessibilityIdentifier("focus.drill")
+    }
+}
+
+// MARK: - FocusTile
+
+/// A figure on the focus screen: what it counts over its value, "4 of 6"
+private struct FocusTile: View {
+    let label: String
+    let value: String
+    var detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(Design.Palette.secondText)
+            Text(value)
+                .font(Design.TextStyle.title)
+                .monospacedDigit()
+                .foregroundStyle(Design.Palette.text)
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(Design.Palette.secondText)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Design.Space.gap)
+        .padding(.vertical, 10)
+        .background(Design.Palette.raised, in: RoundedRectangle(cornerRadius: Design.Radius.note, style: .continuous))
+        .accessibilityElement(children: .ignore)
     }
 }
 

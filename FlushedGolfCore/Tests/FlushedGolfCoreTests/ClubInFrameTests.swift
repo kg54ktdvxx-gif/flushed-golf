@@ -191,8 +191,7 @@ final class ClubInFrameTests: XCTestCase {
     ]
 
     func testTheAnalysedSwings() throws {
-        let repository = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = KeptOutsideGit.root
         // Each swing's path as the pipeline makes it today, with the time, the source and the
         // detector's box on every frame (`TestResults/audit-2026-11-22/run_inframe.sh`)
         let folders = ["range17", "range20", "twocamera15", "home22"]
@@ -375,8 +374,7 @@ final class ClubInFrameTests: XCTestCase {
     ]
 
     func testTheAnalysedSwingsThatLeaveWhileTheSwingIsMade() throws {
-        let repository = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = KeptOutsideGit.root
         let folders = ["range17", "range20", "twocamera15", "home22"]
             .map { repository.appendingPathComponent("TestResults/club-in-frame-2026-11-22/\($0)") }
         let files = folders.flatMap { folder in

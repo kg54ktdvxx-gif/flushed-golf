@@ -96,7 +96,7 @@ public enum RestingClub {
     ///     were, and its takeaway. With no hands at address nothing is settled.
     ///   - aspect: Width / height of the picture as shown
     ///   - until: Frames from this time on are left alone. The pipeline passes the start of the
-    ///     motion stage's look (0.4 s before the top), where the picture's own change decides.
+    ///     motion stage's look (`MotionHeadStage.before`), where the picture's own change decides.
     public static func settle(_ frames: [Frame], swing: SwingFinder.Swing, aspect: CGFloat, until: TimeInterval) -> Settled {
         guard let restingHands = swing.addressHands, aspect > 0 else { return Settled() }
         func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {

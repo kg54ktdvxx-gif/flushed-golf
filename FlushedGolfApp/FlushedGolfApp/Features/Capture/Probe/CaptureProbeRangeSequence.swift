@@ -13,6 +13,7 @@ import Foundation
 
 // MARK: - CaptureProbeRangeView
 
+@available(iOS 27.0, *)
 enum CaptureProbeRangeView: String, CaseIterable {
     /// Camera on the target line, 3–4 m behind the ball, pointing at the target.
     case downTheLine = "dtl"
@@ -37,6 +38,7 @@ enum CaptureProbeRangeView: String, CaseIterable {
 
 // MARK: - CaptureProbeRangeStep
 
+@available(iOS 27.0, *)
 struct CaptureProbeRangeStep: Identifiable, Hashable {
     /// 1-based position in the sequence.
     let number: Int
@@ -103,6 +105,7 @@ struct CaptureProbeRangeStep: Identifiable, Hashable {
 // MARK: - CaptureProbeRunState
 
 /// What the hands-free run is doing. Drawn full screen so it reads from 4 m.
+@available(iOS 27.0, *)
 enum CaptureProbeRunState: Equatable {
     case idle
     /// Seconds until recording starts.
@@ -117,6 +120,7 @@ enum CaptureProbeRunState: Equatable {
 
 /// Spoken prompts that ignore the ring/silent switch. A range is loud and for down-the-line clips
 /// the screen faces the golfer's back, so audio is the primary cue.
+@available(iOS 27.0, *)
 @MainActor
 final class CaptureProbeVoice {
     private let synthesizer = AVSpeechSynthesizer()

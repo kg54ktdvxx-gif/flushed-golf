@@ -46,9 +46,9 @@ public protocol ThermalAdaptationServiceProtocol: Sendable {
 /// | Thermal State | Target FPS | Rationale |
 /// |---|---|---|
 /// | `.nominal` | 240 | Full quality slow-motion |
-/// | `.fair` | 120 | Mild throttle, still good slow-mo |
-/// | `.serious` | 60 | Significant reduction, real-time only |
-/// | `.critical` | 30 | Bare minimum to prevent shutdown |
+/// | `.fair` | 240 | Held: full quality while only warm |
+/// | `.serious` | 120 | Still good slow motion |
+/// | `.critical` | 60 | Filming is blocked |
 ///
 /// ## Architecture
 /// - **Actor-isolated** for thread safety (not MainActor — this is a background service)

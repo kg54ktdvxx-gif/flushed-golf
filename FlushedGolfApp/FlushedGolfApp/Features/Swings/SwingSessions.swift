@@ -86,32 +86,41 @@ struct SwingSession: Identifiable {
         return first == last ? first : "\(first) – \(last)"
     }
 
-    /// The club most swings used, or "Mixed"
+    /// The club every swing shown used; two clubs both named, the one used more first ("Irons,
+    /// Driver"; level, the one used most recently first); three or more, "Mixed". Until 7 Dec 2026
+    /// a club with over half the swings named the whole session.
     var club: String? {
         let clubs = tiles.compactMap { $0.swing.club.map(SwingText.shortClubName) }
         guard !clubs.isEmpty else { return nil }
         let counts = Dictionary(clubs.map { ($0, 1) }, uniquingKeysWith: +)
-        let top = counts.max { $0.value < $1.value }
-        if let top, top.value * 2 > clubs.count || counts.count == 1 { return top.key }
-        return "Mixed"
+        guard counts.count <= 2 else { return "Mixed" }
+        var names: [String] = []
+        for club in clubs where !names.contains(club) { names.append(club) }
+        // A stable sort: clubs level on count stay newest first
+        return names.sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }.joined(separator: ", ")
     }
 
-    var averageTempo: Double? {
-        let ratios = tiles.compactMap { tile -> Double? in
+    /// The tempos measured in the swings shown
+    private var tempos: [Double] {
+        tiles.compactMap { tile in
             guard let ratio = tile.swing.decodedMetrics?.tempoRatio, ratio > 0, ratio.isFinite else { return nil }
             return Double(ratio)
         }
+    }
+
+    var averageTempo: Double? {
+        let ratios = tempos
         guard !ratios.isEmpty else { return nil }
         return ratios.reduce(0, +) / Double(ratios.count)
     }
 
-    /// The line under the day: "6 swings · Irons · Tempo 3.4:1". With some hidden by the Starred
+    /// The line under the day: "6 swings · Irons · Average tempo 3½:1". With some hidden by the Starred
     /// chip, "1 starred of 6 swings"; by another chip or a search, "2 of 6 swings · …".
     func summary(starredOnly: Bool) -> String {
         if starredOnly { return "\(tiles.count) starred of \(Self.count(total))" }
         var parts = [tiles.count < total ? "\(tiles.count) of \(Self.count(total))" : Self.count(total)]
         if let club { parts.append(club) }
-        if let averageTempo { parts.append("Tempo " + SwingText.tempo(averageTempo)) }
+        if let averageTempo { parts.append((tempos.count > 1 ? "Average tempo " : "Tempo ") + SwingText.tempo(averageTempo)) }
         return parts.joined(separator: " · ")
     }
 

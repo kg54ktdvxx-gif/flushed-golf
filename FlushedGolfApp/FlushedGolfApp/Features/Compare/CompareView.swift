@@ -26,6 +26,7 @@ struct CompareView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var secondary: RecordedSwing
     @State private var model: CompareModel
     @State private var layout: CompareLayout = .sideBySide
@@ -53,7 +54,11 @@ struct CompareView: View {
         }
         .background(Design.Palette.ground.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
-        .task(id: secondary.id) {
+        // The model reads each swing's impact once, when it is made: made again when an analysis ends
+        .onChange(of: [primary.isProcessing, secondary.isProcessing]) { before, now in
+            if zip(before, now).contains(where: { $0 && !$1 }) { change(to: secondary) }
+        }
+        .task(id: ObjectIdentifier(model)) {
             numbers = (
                 PracticeSessionController.numberToday(of: primary, modelContext: modelContext),
                 PracticeSessionController.numberToday(of: secondary, modelContext: modelContext)
@@ -80,30 +85,42 @@ struct CompareView: View {
 
     // MARK: - Top row
 
-    /// Back, the two ways to show the pair, and a way to change the other swing
+    /// Back, the two ways to show the pair, and a way to change the other swing. At the
+    /// accessibility text sizes the three don't fit one line: the two ways take their own below.
     private var topRow: some View {
-        HStack(spacing: Design.Space.tight) {
-            PlainRoundButton(symbol: .back, label: "Back") {
-                model.stop()
-                dismiss()
+        VStack(spacing: Design.Space.tight) {
+            HStack(spacing: Design.Space.tight) {
+                PlainRoundButton(symbol: .back, label: "Back") {
+                    model.stop()
+                    dismiss()
+                }
+                .accessibilityIdentifier("compare.back")
+                Spacer(minLength: 0)
+                if !textSize.isAccessibilitySize {
+                    layoutChoice
+                    Spacer(minLength: 0)
+                }
+                Button("Change") {
+                    model.pause()
+                    showPicker = true
+                }
+                .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
+                // Larger than this the video under it would have no room
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .accessibilityLabel("Change the other swing")
+                .accessibilityIdentifier("compare.change")
             }
-            .accessibilityIdentifier("compare.back")
-            Spacer(minLength: 0)
-            DesignSegments(options: CompareLayout.allCases.map { (value: $0, title: $0.title) }, selection: $layout)
-                .accessibilityIdentifier("compare.layout")
-            Spacer(minLength: 0)
-            Button("Change") {
-                model.pause()
-                showPicker = true
-            }
-            .buttonStyle(DesignCapsuleButtonStyle(kind: .secondary, compact: true))
-            .accessibilityLabel("Change the other swing")
-            .accessibilityIdentifier("compare.change")
+            if textSize.isAccessibilitySize { layoutChoice }
         }
         .padding(.horizontal, Design.Space.margin)
         .padding(.top, 4)
         .padding(.bottom, Design.Space.tight)
         .sensoryFeedback(.selection, trigger: layout)
+    }
+
+    private var layoutChoice: some View {
+        DesignSegments(options: CompareLayout.allCases.map { (value: $0, title: $0.title) }, selection: $layout)
+            .accessibilityIdentifier("compare.layout")
     }
 
     // MARK: - Videos
@@ -234,19 +251,23 @@ struct CompareView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    /// Which swing has no found swing, in golfer words
+    /// Which swing has no found swing, and why, in golfer words
     private var unsyncedReason: String {
-        switch (model.primaryImpact == nil, model.secondaryImpact == nil) {
-        case (true, true): "no swing found in either"
-        case (true, false): "no swing found in this one"
-        default: "no swing found in the other"
-        }
+        CompareText.unsynced(this: found(.primary), other: found(.secondary))
+    }
+
+    private func found(_ which: CompareClip) -> CompareText.Found {
+        let swing = which == .primary ? primary : secondary
+        if (which == .primary ? model.primaryImpact : model.secondaryImpact) != nil { return .found }
+        if swing.isProcessing { return .analysing }
+        return swing.analysisFailure != nil || (swing.analysisCache == nil && swing.clubs == nil) ? .notAnalysed : .notFound
     }
 
     /// One swing's numbers, under its colour: the tempo, and how long back and down took
     private func stats(_ which: CompareClip) -> some View {
         let swing = which == .primary ? primary : secondary
         let numbers = CompareText.numbers(swing.decodedMetrics)
+        let found = found(which)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Circle()
@@ -263,16 +284,17 @@ struct CompareView: View {
                 .font(Design.TextStyle.title)
                 .monospacedDigit()
                 .foregroundStyle(Design.Palette.text)
-            Text(numbers.timing ?? "No swing found")
+            Text(numbers.timing ?? CompareText.without(found))
                 .font(Design.TextStyle.note)
                 .monospacedDigit()
                 .foregroundStyle(Design.Palette.secondText)
-                .lineLimit(1)
+                .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                 .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .designCard(raised: true, padding: Design.Space.gap)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(CompareText.spoken(label: label(which), metrics: swing.decodedMetrics))
+        .accessibilityLabel(CompareText.spoken(label: label(which), metrics: swing.decodedMetrics, found: found))
     }
 
     // MARK: - Actions
@@ -294,7 +316,7 @@ enum CompareText {
         name + " · " + SwingText.dayTitle(recordedAt)
     }
 
-    /// "3.6:1" and "Back 1.01 s · down 0.28 s"; nil where the swing has no timing (no swing found)
+    /// "3.6:1" and "Back 1.01 s · down 0.28 s"; nil where the swing has no timing
     static func numbers(_ metrics: SwingMetrics?) -> (tempo: String?, timing: String?) {
         guard let metrics, metrics.tempoRatio > 0, metrics.tempoRatio.isFinite else { return (nil, nil) }
         let tempo = SwingText.tempo(Double(metrics.tempoRatio))
@@ -302,8 +324,40 @@ enum CompareText {
         return (tempo, String(format: "Back %.2f s · down %.2f s", metrics.backswingDuration, metrics.downswingDuration))
     }
 
-    static func spoken(label: String, metrics: SwingMetrics?) -> String {
-        guard let metrics, metrics.tempoRatio > 0, metrics.tempoRatio.isFinite else { return label + ", no swing found" }
+    /// In place of the timing. A swing can be found without its tempo: its start was not seen.
+    static func without(_ found: Found) -> String {
+        switch found {
+        case .found: "Tempo not measured"
+        case .notFound: "No swing found"
+        case .analysing: "Still being analysed"
+        case .notAnalysed: "Not analysed"
+        }
+    }
+
+    /// Whether a swing was found in a clip, or that it isn't known
+    enum Found {
+        case found, notFound, analysing, notAnalysed
+    }
+
+    /// Why the two are not lined up at impact. What isn't known yet comes before what is.
+    static func unsynced(this: Found, other: Found) -> String {
+        switch (this, other) {
+        case (.analysing, .analysing): "both are still being analysed"
+        case (.analysing, _): "this one is still being analysed"
+        case (_, .analysing): "the other is still being analysed"
+        case (.notAnalysed, .notAnalysed): "neither has been analysed"
+        case (.notAnalysed, _): "this one hasn't been analysed"
+        case (_, .notAnalysed): "the other hasn't been analysed"
+        case (.notFound, .notFound): "no swing found in either"
+        case (.notFound, _): "no swing found in this one"
+        default: "no swing found in the other"
+        }
+    }
+
+    static func spoken(label: String, metrics: SwingMetrics?, found: Found) -> String {
+        guard let metrics, metrics.tempoRatio > 0, metrics.tempoRatio.isFinite else {
+            return label + ", " + without(found).lowercased()
+        }
         var text = label + ", " + SwingText.tempoSpoken(Double(metrics.tempoRatio))
         if metrics.backswingDuration > 0, metrics.downswingDuration > 0 {
             text += String(format: ", back %.2f seconds, down %.2f seconds", metrics.backswingDuration, metrics.downswingDuration)

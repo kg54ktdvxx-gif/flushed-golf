@@ -17,6 +17,8 @@ enum ReviewLayout {
     nonisolated static let drawSheetHeight: CGFloat = 178
     /// What a note adds to the resting sheet at the default text size
     nonisolated static let noteHeight: CGFloat = 78
+    /// What the How to Film button adds to it, where no swing was found
+    nonisolated static let howToFilmHeight: CGFloat = 20
     /// How far the resting sheet may sit over the bottom of the video, so a portrait clip fills
     /// the screen's width
     nonisolated static let restOverlap: CGFloat = 34
@@ -34,9 +36,11 @@ enum ReviewLayout {
     ///   landscape one sits in the middle of the space above the sheet
     /// The sheet's top edge as it reports it, if that can be a sheet on the screen. A sheet whose
     /// presentation was refused reports the top of the screen, and the video must not shrink to
-    /// fit above a sheet that isn't there (found 19 Nov 2026).
+    /// fit above a sheet that isn't there (found 19 Nov 2026). Only the very top counts as refused:
+    /// pulled fully up on the iPhone Duo's inner screen held sideways, a real sheet's top is 8 points
+    /// down, and a 20-point limit took it away and, under load, left the screen with none (9 Dec 2026).
     nonisolated static func sheetTop(reported: CGFloat?) -> CGFloat? {
-        guard let reported, reported > 20 else { return nil }
+        guard let reported, reported >= 1 else { return nil }
         return reported
     }
 

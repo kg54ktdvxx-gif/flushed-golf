@@ -12,7 +12,7 @@ import FlushedGolfCore
 /// session's: from behind a golfer up to about 40% of the picture's height keeps the club in;
 /// face on, where the swing is nearly twice as wide as the golfer is tall, about 30%; and a
 /// club's length of sky is needed above the head.
-enum FramingCheck: Equatable {
+enum FramingCheck: String, Equatable {
     /// No body, or not enough of one, in the picture
     case noGolfer
     /// Feet or head at the picture's edge
@@ -29,9 +29,20 @@ enum FramingCheck: Equatable {
         switch self {
         case .noGolfer: "Stand where you'll swing to check the framing"
         case .cutOff: "Your head or feet are out of the picture"
-        case .tooClose: "Step back: the club will leave the picture"
+        case .tooClose: "Move the phone back: the club will leave the picture"
         case .tooFar: "Move the phone closer"
         case .good: "Whole swing in frame"
+        }
+    }
+
+    /// Said aloud before a session: the chips can't be read from the mat. Nil with nobody there, and
+    /// for "too far", which only the chip says: a body that small is most likely somebody else.
+    var spoken: String? {
+        switch self {
+        case .noGolfer, .tooFar: nil
+        case .cutOff: "Your head or feet are out of the picture."
+        case .tooClose: "Move the phone back. The club will leave the picture."
+        case .good: "Framing is good."
         }
     }
 
@@ -61,5 +72,39 @@ enum FramingCheck: Equatable {
         if height > (faceOn ? 0.30 : 0.40) || head < 0.45 * height { return .tooClose }
         if height < 0.16 { return .tooFar }
         return .good
+    }
+}
+
+// MARK: - FramingTeller
+
+/// Which framing answer to say aloud before a session starts, and when (25 Dec 2026): once the
+/// golfer has stood still enough for one answer to hold, and each answer once. After they have been
+/// out of the picture (moving the phone, say) it starts afresh, so the new place is judged aloud too.
+struct FramingTeller {
+    /// Seconds between looks
+    static let interval: Double = 0.5
+    /// Looks in a row that must agree: two seconds. A look that finds nobody neither helps nor breaks it.
+    static let settled = 4
+    /// Looks in a row with nobody in the picture before it starts afresh: three seconds
+    static let gone = 6
+
+    private var held: FramingCheck?
+    private var looks = 0
+    private var missed = 0
+    private var said: Set<FramingCheck> = []
+
+    /// The answer to say now, if any
+    mutating func look(_ check: FramingCheck) -> FramingCheck? {
+        guard check != .noGolfer else {
+            missed += 1
+            if missed >= Self.gone { self = FramingTeller() }
+            return nil
+        }
+        missed = 0
+        looks = check == held ? looks + 1 : 1
+        held = check
+        guard looks >= Self.settled, !said.contains(check) else { return nil }
+        said.insert(check)
+        return check
     }
 }

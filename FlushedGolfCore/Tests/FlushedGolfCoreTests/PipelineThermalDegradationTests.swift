@@ -4,8 +4,9 @@
 // Copyright (c) 2026 Flushed Golf. All rights reserved.
 //
 // Tests that the pipeline correctly degrades under thermal pressure:
-// - .skip3DLifting: skips 3D pose lifting, keeps CNN phases + club trail
-// - .minimal: skips 3D AND TCN refinement, CNN phases only
+// - .skip3DLifting: skips 3D pose lifting, keeps the club trail
+// - .minimal: skips 3D pose lifting
+// (No club here, so no swing is found and no frame has a phase: PipelineFailureInjectionTests.)
 // - Progress callbacks still reach 1.0
 // - Result is valid and Codable under all degradation levels
 
@@ -85,27 +86,21 @@ struct PipelineThermalDegradationTests {
 
     // MARK: - Full Pipeline (.none) Baseline
 
-    @Test("Full pipeline (.none) produces frames with phase detections")
+    @Test("Full pipeline (.none) produces frames with the 3D body")
     func fullPipelineBaseline() async throws {
         let result = try await runPipeline(thermalLevel: .none)
 
         #expect(!result.frames.isEmpty, "Full pipeline should produce frames")
-
-        let phasedFrames = result.frames.values.filter { $0.phase != nil }
-        #expect(!phasedFrames.isEmpty, "Full pipeline should have phase detections")
+        #expect(result.frames.values.contains { $0.pose3D != nil }, "Full pipeline should lift the body to 3D")
     }
 
     // MARK: - Serious Thermal (.skip3DLifting)
 
-    @Test("Serious thermal skips 3D lifting but keeps phases")
+    @Test("Serious thermal skips 3D lifting")
     func seriousThermalSkips3D() async throws {
         let result = try await runPipeline(thermalLevel: .skip3DLifting)
 
         #expect(!result.frames.isEmpty, "Serious thermal should still produce frames")
-
-        // Phase detections should still work (CNN runs in Pass 1)
-        let phasedFrames = result.frames.values.filter { $0.phase != nil }
-        #expect(!phasedFrames.isEmpty, "Phase detections should work under serious thermal")
 
         // 3D keypoints should be nil (skipped)
         let framesWithPose3D = result.frames.values.filter { $0.pose3D != nil }
@@ -125,15 +120,11 @@ struct PipelineThermalDegradationTests {
 
     // MARK: - Critical Thermal (.minimal)
 
-    @Test("Critical thermal skips TCN and 3D — CNN phases only")
+    @Test("Critical thermal skips 3D lifting")
     func criticalThermalMinimalOutput() async throws {
         let result = try await runPipeline(thermalLevel: .minimal)
 
         #expect(!result.frames.isEmpty, "Critical thermal should still produce frames")
-
-        // CNN phase detections still run in Pass 1
-        let phasedFrames = result.frames.values.filter { $0.phase != nil }
-        #expect(!phasedFrames.isEmpty, "CNN phase detections should work under critical thermal")
 
         // 3D should be nil
         let framesWithPose3D = result.frames.values.filter { $0.pose3D != nil }

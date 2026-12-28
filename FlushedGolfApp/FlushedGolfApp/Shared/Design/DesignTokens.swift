@@ -61,6 +61,10 @@ enum Design {
         static let markEdge = Color.black.opacity(0.45)
         /// The dark layer under clear glass on bright video (Apple: 35%)
         static let glassDim = Color.black.opacity(0.35)
+        /// The darker layer under words on glass: `text` keeps 4.5:1 on it even over a white sky,
+        /// where 35% left the filming checks at about 2.4:1 (25 Dec 2026)
+        static let wordsDim = Color.black.opacity(wordsDimAlpha)
+        static let wordsDimAlpha = 0.6
         /// Behind a small label on a picture
         static let tagGround = Color(hex: Hex.ground, alpha: 0.78)
         /// Behind the chosen tab in the bottom row

@@ -177,8 +177,10 @@ public enum SwingCoaching {
         }
     }
 
-    /// The app's own coaching for these observations
-    public static func written(for observations: SwingObservations) -> CoachingNote {
+    /// The app's own coaching for these observations. `ownCue` is the tip against the golfer's own
+    /// usual tempo: where nothing measured stands out, it is the thing to work on, in place of
+    /// "Keep this one." (25 Dec 2026: the sheet said to keep a swing and, below, what to change in it).
+    public static func written(for observations: SwingObservations, ownCue: String? = nil) -> CoachingNote {
         let focus = focus(for: observations)
         let cause: String
         let cue: String
@@ -221,13 +223,21 @@ public enum SwingCoaching {
                 // Filmed from behind, the track goes unchecked when too little of the way down was
                 // seen, or the club left the picture; asking for a video from behind there was wrong
                 // (found 24 Nov 2026, kept for 1.0.2 on the owner's word of 25 Nov)
+                let tempo = ownCue == nil ? "Your tempo is in the usual range." : "Your tempo is in the app's range, but not near your own usual."
                 switch observations.pathMissing {
-                case .faceOn, .viewUnknown, nil:
-                    cause = "Your tempo is in the usual range. Film from behind and the app can check the club's track as well."
+                case .viewUnknown:
+                    // It may well have been filmed from behind: ask, don't send them to film again
+                    // (7 Dec 2026)
+                    cause = tempo + " Tell the app the camera view, below, and it can check the club's track as well."
+                case .faceOn, nil:
+                    cause = tempo + " Film from behind and the app can check the club's track as well."
                 default:
-                    cause = "Your tempo is in the usual range. The club head wasn't seen in enough frames to check its track."
+                    cause = tempo + " The club head wasn't seen in enough frames to check its track."
                 }
-                cue = "Keep this one."
+                cue = ownCue ?? "Keep this one."
+            } else if let ownCue {
+                cause = "Nothing else measured here stands out: " + checkedClause(observations) + "."
+                cue = ownCue
             } else {
                 // Only what was checked: until 25 Nov 2026 it named the track when only the plane
                 // lines had been checked
@@ -302,7 +312,9 @@ public enum SwingCoaching {
     public static func missingNote(_ observations: SwingObservations) -> String? {
         switch missingReason(observations) {
         case .faceOn: "The club's track and the plane lines need a video from behind."
-        case .viewUnknown: "The camera view wasn't recognised. If this was filmed from behind, touch and hold the swing on Swings and choose View › From behind."
+        // The review asks under this line and takes the answer there (7 Dec 2026: until then it
+        // sent the golfer back to Swings to touch and hold the swing)
+        case .viewUnknown: "The camera view wasn't recognised. Which was it?"
         case .noHands: "Neither your hands nor the club's grip were found at address, so the club's track and the plane lines couldn't be measured."
         case .noShoulder: "Your shoulder wasn't found at address, so the plane lines couldn't be checked."
         case .tooFewPoints:

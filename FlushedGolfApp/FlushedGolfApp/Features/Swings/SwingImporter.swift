@@ -79,6 +79,10 @@ final class SwingImporter {
     /// Set when a single video finishes; the presenting view opens it and clears it
     var finishedSwing: RecordedSwing?
 
+    /// When the swings of an earlier day that were just saved without opening were filmed: they are
+    /// in their own day's list, not at the top, so a card says where (`ImportText.filed`)
+    private(set) var filedEarlier: [Date] = []
+
     /// Whether any video is still being imported
     var isBusy: Bool {
         jobs.contains(where: \.isActive)
@@ -121,6 +125,15 @@ final class SwingImporter {
     /// Removes a finished or failed job from the card
     func dismiss(_ job: Job) {
         jobs.removeAll { $0.id == job.id && !isRunning($0) }
+    }
+
+    /// Dismiss on the card that says where earlier swings went
+    func dismissFiled() {
+        filedEarlier = []
+    }
+
+    private func noteIfFiledEarlier(_ swing: RecordedSwing) {
+        if !Calendar.current.isDateInToday(swing.recordedAt) { filedEarlier.append(swing.recordedAt) }
     }
 
     /// A failed video goes to the back of the queue, to be loaded and analysed again
@@ -188,6 +201,7 @@ final class SwingImporter {
         if added.count == 1, let only = added.first { opensWhenDone.insert(only.id) }
         jobs.append(contentsOf: added)
         if worker == nil {
+            filedEarlier = []
             worker = Task { await work() }
         }
     }
@@ -231,30 +245,54 @@ final class SwingImporter {
         }
         let note = await Self.slowMotionNote(for: movie.url, libraryBlocked: movie.libraryBlocked)
 
+        // The clip to save, and when it was filmed. Until 25 Dec 2026 a clip was dated when it was
+        // imported, so an old swing counted in this week's tempo (audit B7, 22 Nov 2026)
+        var clip = movie.url
+        let movieDate = try? await AVURLAsset(url: movie.url).load(.creationDate)?.load(.dateValue)
+        var filmedAt = Self.filmedAt(photos: movie.filmedAt, movie: movieDate)
+
         // 2. A long recording: every swing in it, each saved as its own
         let length = (try? await AVURLAsset(url: movie.url).load(.duration).seconds) ?? 0
         if length > SwingSplitter.shortestRecording {
             update(id) { $0.state = .finding(progress: 0, found: 0) }
             let recording = movie.url
             let savedLooks = Self.launchImportLooks
+            // Nil when the recording couldn't be gone through, which is not the same as no swing in it
             let swings = await Task.detached(priority: .userInitiated) { [weak self] in
-                (try? await SwingSplitter.findSwings(in: recording, savedLooks: savedLooks) { progress, found in
+                try? await SwingSplitter.findSwings(in: recording, savedLooks: savedLooks) { progress, found in
                     Task { @MainActor in
                         self?.update(id) {
                             if case .finding = $0.state { $0.state = .finding(progress: progress, found: found) }
                         }
                     }
-                }) ?? []
+                }
             }.value
-            // One swing or none: the video is imported whole, as a short clip is
-            if swings.count > 1 {
-                await importSwings(swings, from: movie.url, libraryBlocked: movie.libraryBlocked, job: job, modelContext: modelContext)
+            switch Self.plan(found: swings?.count, length: length) {
+            case .whole:
+                break
+            case .eachSwing:
+                await importSwings(swings ?? [], from: movie.url, filmedAt: filmedAt, libraryBlocked: movie.libraryBlocked, job: job, modelContext: modelContext)
+                return
+            case .onlySwing:
+                // Too long to analyse whole, so its one swing is cut out and goes on as the clip
+                // (until 25 Dec 2026 it failed as "Video too long", audit B8)
+                guard let found = swings?.first, let cut = await Self.cut(found, from: movie.url) else {
+                    try? FileManager.default.removeItem(at: movie.url)
+                    fail(id, ImportText.notCut)
+                    return
+                }
+                try? FileManager.default.removeItem(at: movie.url)
+                clip = cut
+                filmedAt = filmedAt?.addingTimeInterval(found.start)
+            case .nothingToSave:
+                try? FileManager.default.removeItem(at: movie.url)
+                fail(id, (swings == nil ? ImportText.notSearched : ImportText.noSwing) + (movie.libraryBlocked ? Self.accessHint : ""))
                 return
             }
         }
 
         // 3. Saved as a swing and analysed
-        switch await importOne(movie.url, club: job.club, id: id, filmedAt: nil, libraryBlocked: movie.libraryBlocked, modelContext: modelContext) {
+        switch await importOne(clip, club: job.club, id: id, filmedAt: filmedAt, libraryBlocked: movie.libraryBlocked, modelContext: modelContext) {
         case let .failure(failure):
             fail(id, failure.message)
         case let .success(swing):
@@ -269,9 +307,57 @@ final class SwingImporter {
             }
             if opensWhenDone.remove(id) != nil {
                 finishedSwing = swing
+            } else {
+                noteIfFiledEarlier(swing)
             }
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
+    }
+
+    /// What a recording long enough to be searched becomes
+    enum Plan: Equatable {
+        /// Imported whole, as a short clip is
+        case whole
+        /// Its one swing, cut out: the recording is longer than the analysis takes
+        case onlySwing
+        /// Every swing, cut out and saved as its own
+        case eachSwing
+        /// Too long to import whole, and no swing to cut from it
+        case nothingToSave
+    }
+
+    /// - Parameter found: how many swings the search found; nil when it couldn't be done
+    static func plan(found: Int?, length: TimeInterval) -> Plan {
+        let count = found ?? 0
+        if count > 1 { return .eachSwing }
+        guard length > VideoValidation.maximumDuration else { return .whole }
+        return count == 1 ? .onlySwing : .nothingToSave
+    }
+
+    /// When a video was filmed: Photos knows best (the golfer may have put its date right there, and
+    /// the picker's file can carry the date it was made), then the movie. Nil when neither has a
+    /// date that can be true; the swing is then dated now.
+    static func filmedAt(photos: Date?, movie: Date?, now: Date = Date()) -> Date? {
+        // 1904 and 1970 are a movie's and a computer's "no date"
+        let earliest = Date(timeIntervalSince1970: 946_684_800) // 1 Jan 2000
+        #if DEBUG
+            // `--import-dated-now`: the simulators' fixture library and the UI tests expect today
+            if ProcessInfo.processInfo.arguments.contains("--import-dated-now") { return nil }
+        #endif
+        return [photos, movie].compactMap(\.self).first { $0 > earliest && $0 <= now }
+    }
+
+    /// One swing cut from a recording into a temporary file; nil when it can't be
+    private static func cut(_ found: SwingSplitter.Found, from recording: URL) async -> URL? {
+        let cut = FileManager.default.temporaryDirectory.appendingPathComponent("swing-\(UUID().uuidString).mov")
+        let wasCut = await Task.detached(priority: .userInitiated) {
+            (try? await SwingSplitter.cut(found, from: recording, to: cut)) != nil
+        }.value
+        guard wasCut else {
+            try? FileManager.default.removeItem(at: cut)
+            return nil
+        }
+        return cut
     }
 
     /// One movie file saved as a swing and analysed. The job's state follows the analysis.
@@ -338,6 +424,7 @@ final class SwingImporter {
     private func importSwings(
         _ swings: [SwingSplitter.Found],
         from recording: URL,
+        filmedAt filmed: Date?,
         libraryBlocked: Bool,
         job: Job,
         modelContext: ModelContext
@@ -345,24 +432,22 @@ final class SwingImporter {
         let id = job.id
         opensWhenDone.remove(id)
         update(id) { $0.swingCount = swings.count }
-        // Each swing is dated when it was filmed: the recording's own time plus its place in it
-        let filmed = try? await AVURLAsset(url: recording).load(.creationDate)?.load(.dateValue)
         var saved = 0
         for (index, found) in swings.enumerated() {
             update(id) {
                 $0.title = ImportText.swing(index + 1, of: swings.count)
                 $0.state = .loading
             }
-            let cut = FileManager.default.temporaryDirectory.appendingPathComponent("swing-\(UUID().uuidString).mov")
-            let wasCut = await Task.detached(priority: .userInitiated) {
-                (try? await SwingSplitter.cut(found, from: recording, to: cut)) != nil
-            }.value
-            guard wasCut else { continue }
+            guard let cut = await Self.cut(found, from: recording) else { continue }
+            // Dated when it was filmed: the recording's own time plus the swing's place in it
             let result = await importOne(
                 cut, club: job.club, id: id, filmedAt: filmed.map { $0.addingTimeInterval(found.start) },
                 libraryBlocked: libraryBlocked, modelContext: modelContext
             )
-            if case .success = result { saved += 1 }
+            if case let .success(swing) = result {
+                saved += 1
+                noteIfFiledEarlier(swing)
+            }
             try? FileManager.default.removeItem(at: cut)
         }
         try? FileManager.default.removeItem(at: recording)
@@ -393,22 +478,23 @@ final class SwingImporter {
         let message: String
     }
 
-    /// A temporary copy the importer owns, and whether Photos refused the slow-motion original
-    private func load(_ source: Source) async -> Result<(url: URL, libraryBlocked: Bool), LoadFailure> {
+    /// A temporary copy the importer owns, whether Photos refused the slow-motion original, and
+    /// Photos' own date for the video where the app may see it
+    private func load(_ source: Source) async -> Result<(url: URL, libraryBlocked: Bool, filmedAt: Date?), LoadFailure> {
         switch source {
         case let .file(url):
-            return Self.copy(url, securityScoped: true).map { ($0, false) }
+            return Self.copy(url, securityScoped: true).map { ($0, false, nil) }
         case let .photos(item):
             switch await Self.slowMotionOriginal(for: item) {
-            case let .original(url):
-                return .success((url, false))
-            case let .notAvailable(libraryBlocked):
+            case let .original(url, filmedAt):
+                return .success((url, false, filmedAt))
+            case let .notAvailable(libraryBlocked, filmedAt):
                 // An ordinary video, or the library could not be read: take what the picker gives
                 do {
                     guard let loaded = try await item.loadTransferable(type: VideoTransferable.self) else {
                         return .failure(LoadFailure(message: "This video couldn't be loaded from Photos."))
                     }
-                    return .success((loaded.url, libraryBlocked))
+                    return .success((loaded.url, libraryBlocked, filmedAt))
                 } catch {
                     return .failure(LoadFailure(message: "This video couldn't be loaded from Photos. \(error.localizedDescription)"))
                 }
@@ -461,9 +547,9 @@ final class SwingImporter {
 
     enum OriginalResult: Sendable {
         /// The camera's own file, copied to a temporary file the importer owns
-        case original(URL)
+        case original(URL, filmedAt: Date?)
         /// Not a slow-motion video, or (`libraryBlocked`) Photos would not let the app look
-        case notAvailable(libraryBlocked: Bool)
+        case notAvailable(libraryBlocked: Bool, filmedAt: Date? = nil)
     }
 
     /// The camera's own file for a slow-motion video.
@@ -485,7 +571,7 @@ final class SwingImporter {
         }
         guard usesOriginal(mediaType: asset.mediaType, subtypes: asset.mediaSubtypes),
               let resource = PHAssetResource.assetResources(for: asset).first(where: { $0.type == .video })
-        else { return .notAvailable(libraryBlocked: false) }
+        else { return .notAvailable(libraryBlocked: false, filmedAt: asset.creationDate) }
 
         let fileExtension = (resource.originalFilename as NSString).pathExtension.lowercased()
         let url = FileManager.default.temporaryDirectory
@@ -495,10 +581,10 @@ final class SwingImporter {
         options.isNetworkAccessAllowed = true // the original may be in iCloud only
         do {
             try await PHAssetResourceManager.default().writeData(for: resource, toFile: url, options: options)
-            return .original(url)
+            return .original(url, filmedAt: asset.creationDate)
         } catch {
             try? FileManager.default.removeItem(at: url)
-            return .notAvailable(libraryBlocked: false)
+            return .notAvailable(libraryBlocked: false, filmedAt: asset.creationDate)
         }
     }
 
@@ -557,6 +643,24 @@ enum ImportText {
     /// "Swing 3 of 13"
     static func swing(_ number: Int, of count: Int) -> String {
         "Swing \(number) of \(count)"
+    }
+
+    /// A recording over a minute with no swing found in it, one that couldn't be gone through, and
+    /// one whose swing couldn't be cut out
+    /// (It doesn't say to trim it in Photos: a slow-motion video is imported from its original,
+    /// which a trim leaves as it was.)
+    static let noSwing = "No swing was found in this video, and it's too long to import whole. A minute is the most."
+    static let notSearched = "This video couldn't be searched for swings. Keep the app open and try again."
+    static let notCut = "The swing couldn't be cut from this video."
+
+    /// Where swings filmed on an earlier day went: "3 swings are under the day they were filmed,
+    /// Wed 20 Nov."
+    static func filed(_ dates: [Date]) -> String? {
+        guard let first = dates.min(), let last = dates.max() else { return nil }
+        let from = SwingText.dayTitle(first), to = SwingText.dayTitle(last)
+        let what = dates.count == 1 ? "1 swing is" : "\(dates.count) swings are"
+        guard from != to else { return "\(what) under the day \(dates.count == 1 ? "it was" : "they were") filmed, \(from)." }
+        return "\(what) under the days they were filmed, \(from) to \(to)."
     }
 
     /// When some of a recording's swings could not be saved

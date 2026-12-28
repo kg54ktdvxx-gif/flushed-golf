@@ -124,12 +124,18 @@ final class FlushedGolfUITests: XCTestCase {
 
         swings.settingsButton.tap()
         let tvHelp = app.buttons["settings.tvHelp"]
-        XCTAssertTrue(tvHelp.waitForExistence(timeout: 5), "Settings has the TV help")
-        tvHelp.tap()
-        XCTAssertTrue(app.navigationBars["Replays on a TV"].waitForExistence(timeout: 5), "The TV help sheet did not open from Settings")
-        XCTAssertTrue(app.staticTexts["No TV connected yet."].exists, "With no display connected the sheet must say so")
-        app.navigationBars["Replays on a TV"].buttons["sheet.close"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.howToFilm"].waitForExistence(timeout: 5), "Settings has How to Film")
+        // The TV has a screen of its own only from iOS 27 (`TVSupport`)
+        if #available(iOS 27.0, *) {
+            XCTAssertTrue(tvHelp.waitForExistence(timeout: 5), "Settings has the TV help")
+            tvHelp.tap()
+            XCTAssertTrue(app.navigationBars["Replays on a TV"].waitForExistence(timeout: 5), "The TV help sheet did not open from Settings")
+            XCTAssertTrue(app.staticTexts["No TV connected yet."].exists, "With no display connected the sheet must say so")
+            app.navigationBars["Replays on a TV"].buttons["sheet.close"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        } else {
+            XCTAssertFalse(tvHelp.exists, "iOS 26 can only copy the phone to a TV, so nothing offers more")
+        }
 
         app.buttons["settings.howToFilm"].tap()
         XCTAssertTrue(app.navigationBars["How to Film"].waitForExistence(timeout: 5), "How to Film did not open from Settings")
@@ -930,17 +936,29 @@ final class NewReviewScreenUITests: XCTestCase {
 // MARK: - ReviewFocusUITests
 
 /// A swing's "one thing to work on" becomes the training focus from its own card
-/// (Docs/COACH_LOOP_PLAN_2026-12-01.md, change A). Opens each swing with a tempo in turn until one
-/// has a figure to train; skipped when the library is empty or none has one (every swing "keep
-/// this one"). Until 6 Dec 2026 it opened only the first, and skipped on the simulator's fixture,
-/// whose first swing has nothing to train.
+/// (Docs/COACH_LOOP_PLAN_2026-12-01.md, change A). None of the simulator's six fixture swings has
+/// anything to train (each is "keep this one" or has no swing found), so until 7 Dec 2026 this
+/// test always skipped there. It now brings its own swing, as `FilmUITests` does: a face-on wedge
+/// from the 17 Nov range, tempo about 4:1 ("keep the backswing moving to the top"), imported at
+/// launch and deleted at the end, so the library is left as it was. The clip is kept outside git:
+/// without it the test is skipped.
 final class ReviewFocusUITests: XCTestCase {
     func testASwingsThingToWorkOnBecomesTheFocus() throws {
         continueAfterFailure = false
+        let clip = KeptOutsideGit.root
+            .appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range/20261117-174821_faceon_wedge_1920x1080_240fps_1-2000.mov")
+        guard FileManager.default.fileExists(atPath: clip.path) else {
+            throw XCTSkip("The 17 Nov range clip is not on this Mac (it is kept outside git)")
+        }
+
+        // What is there before, from a launch that imports nothing
         let app = XCUIApplication()
         app.launchArguments = ["--uitesting"]
         app.launch()
-        guard LibraryTiles.first(app, timeout: 10) != nil else { throw XCTSkip("Needs a swing in the library") }
+        XCTAssertTrue(LibraryTiles.homeIsBack(app, timeout: 15))
+        _ = LibraryTiles.own(app).firstMatch.waitForExistence(timeout: 5)
+        let before = LibraryTiles.all(app).map { $0.label }
+
         // No focus to begin with (a run that failed may have left one)
         func clearFocus() {
             app.navigationBars["Swings"].buttons["Settings"].tap()
@@ -952,43 +970,49 @@ final class ReviewFocusUITests: XCTestCase {
         clearFocus()
         XCTAssertTrue(app.buttons["focus.row"].waitForNonExistence(timeout: 5))
 
-        // The sheet down again, so the screen's Back is reachable
-        let back = app.buttons["review.back"]
-        func goBack() {
-            var downs = 0
-            while !back.isHittable, downs < 8 {
-                app.swipeDown()
-                downs += 1
+        // The imported swing is the newest, so the first row: delete it, and only it
+        func isImport(_ tile: XCUIElement) -> Bool {
+            tile.exists && !before.contains(tile.label) && tile.label.contains("Wedges")
+        }
+        func deleteImported() -> Bool {
+            let newest = LibraryTiles.own(app).firstMatch
+            guard newest.waitForExistence(timeout: 10), isImport(newest) else { return false }
+            app.buttons["library.select"].tap()
+            newest.tap()
+            app.buttons["library.deleteSelected"].tap()
+            let confirm = app.buttons["Delete swing"]
+            guard confirm.waitForExistence(timeout: 5) else { return false }
+            confirm.tap()
+            return LibraryTiles.homeIsBack(app)
+        }
+        // Left by a failure part way (the last step deletes it): a fresh launch, then the same delete
+        addTeardownBlock {
+            if LibraryTiles.homeIsBack(app, timeout: 2), !isImport(LibraryTiles.own(app).firstMatch) { return }
+            app.terminate()
+            app.launchArguments = ["--uitesting"]
+            app.launch()
+            _ = LibraryTiles.homeIsBack(app, timeout: 15)
+            let newest = LibraryTiles.own(app).firstMatch
+            if newest.waitForExistence(timeout: 10), isImport(newest) {
+                XCTAssertTrue(deleteImported(), "the imported swing was left by a failure and not deleted: remove it by hand")
             }
-            back.tap()
-            XCTAssertTrue(LibraryTiles.homeIsBack(app))
         }
 
-        // The swings with a tempo, by label: a swing with no swing found has nothing to work on
-        let withTempo = NSPredicate(format: "label BEGINSWITH 'Swing ' AND label CONTAINS 'tempo'")
-        let labels = app.buttons.matching(withTempo).allElementsBoundByIndex.map { $0.label }
+        // The import analyses the clip and opens its review by itself
+        app.terminate()
+        app.launchArguments = ["--uitesting", "--import-dated-now", "--import-video", clip.path, "--import-club", "wedges"]
+        app.launch()
+        let summary = app.buttons["review.summary"]
+        XCTAssertTrue(summary.waitForExistence(timeout: 600), "the imported swing's review opens")
+        summary.tap()
+        XCTAssertTrue(app.staticTexts["review.findings.title"].waitForExistence(timeout: 5))
         let make = app.buttons["review.focus.make"]
-        var found = false
-        for label in labels.prefix(6) {
-            let tile = app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
-            guard tile.waitForExistence(timeout: 5) else { continue }
-            LibraryTiles.tap(tile, in: app)
-            let summary = app.buttons["review.summary"]
-            XCTAssertTrue(summary.waitForExistence(timeout: 600))
-            summary.tap()
-            XCTAssertTrue(app.staticTexts["review.findings.title"].waitForExistence(timeout: 5))
-            var swipes = 0
-            while !make.exists || !make.isHittable, swipes < 6 {
-                app.swipeUp()
-                swipes += 1
-            }
-            if make.exists {
-                found = true
-                break
-            }
-            goBack()
+        var swipes = 0
+        while !make.exists || !make.isHittable, swipes < 6 {
+            app.swipeUp()
+            swipes += 1
         }
-        guard found else { throw XCTSkip("No swing in the library has something to train (all \"keep this one\")") }
+        XCTAssertTrue(make.exists, "a slow backswing has something to train: Make This My Focus")
         make.tap()
         // Asks first if another focus is set
         let instead = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Work on'")).firstMatch
@@ -997,12 +1021,25 @@ final class ReviewFocusUITests: XCTestCase {
         if let dir = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
             try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("review-focus.png"))
         }
-        goBack()
+
+        // The sheet down again, so the screen's Back is reachable
+        let back = app.buttons["review.back"]
+        var downs = 0
+        while !back.isHittable, downs < 8 {
+            app.swipeDown()
+            downs += 1
+        }
+        back.tap()
+        XCTAssertTrue(LibraryTiles.homeIsBack(app))
 
         // Swings says so, and the focus is cleared again in Settings
         XCTAssertTrue(app.buttons["focus.row"].waitForExistence(timeout: 10))
         clearFocus()
         XCTAssertTrue(app.buttons["focus.row"].waitForNonExistence(timeout: 5))
+
+        // Leave the library as it was
+        XCTAssertTrue(deleteImported(), "the imported swing is the first row and is deleted")
+        XCTAssertEqual(LibraryTiles.all(app).map { $0.label }, before, "the library is as it was")
     }
 }
 
@@ -1064,11 +1101,17 @@ final class StrobeEffectUITests: XCTestCase {
         XCTAssertEqual(path.value as? String, "0", "the path is off while the heads are shared")
         guard path.isEnabled else { return }
         path.switches.firstMatch.tap()
-        XCTAssertEqual(path.value as? String, "1")
-        XCTAssertEqual(row.value as? String, "0", "turning the path on turns the heads off")
+        assertValue(of: path, becomes: "1", "the path turns on")
+        assertValue(of: row, becomes: "0", "turning the path on turns the heads off")
         row.switches.firstMatch.tap()
-        XCTAssertEqual(row.value as? String, "1")
-        XCTAssertEqual(path.value as? String, "0", "and the other way round")
+        assertValue(of: row, becomes: "1", "the heads turn on")
+        assertValue(of: path, becomes: "0", "and the other way round")
+    }
+
+    /// A switch's value can be read before its tap has taken effect on a busy Mac (28 Dec 2026)
+    private func assertValue(of element: XCUIElement, becomes value: String, _ message: String) {
+        let changed = expectation(for: NSPredicate(format: "value == %@", value), evaluatedWith: element)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed, message)
     }
 }
 
@@ -1206,6 +1249,14 @@ final class NoSwingReviewUITests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 30), "the sheet is up, with Play")
         XCTAssertTrue(app.descendants(matching: .any)["review.noSwing"].firstMatch.waitForExistence(timeout: 10), "the sheet says the whole clip is shown")
         XCTAssertFalse(app.alerts.firstMatch.exists, "a clip with no swing is not a swing that could not be loaded")
+        // The way on (25 Dec 2026): how to film, opened over the review and closed again
+        let howToFilm = app.buttons["review.howToFilm"]
+        XCTAssertTrue(howToFilm.waitForExistence(timeout: 10) && howToFilm.isHittable, "How to Film is on the resting sheet")
+        howToFilm.tap()
+        let close = app.buttons["Close"].firstMatch
+        XCTAssertTrue(app.staticTexts["How to Film"].waitForExistence(timeout: 10) && close.waitForExistence(timeout: 5), "How to Film opens")
+        close.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 10), "and closes back to the swing")
 
         // The video keeps its place above the sheet: across the screen, or most of its height
         let video = app.buttons["review.video"]
@@ -1340,7 +1391,8 @@ final class ProgressUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         app.buttons["library.add"].tap()
         XCTAssertTrue(app.buttons["From Photos"].waitForExistence(timeout: 5), "+ imports too")
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        // Below the menu, which opens over the + itself
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
 
         let report = app.buttons["library.report"]
         XCTAssertTrue(report.waitForExistence(timeout: 5), "Swings has a Report Card row")
@@ -1680,8 +1732,7 @@ final class PolishTourUITests: XCTestCase {
 final class LongRecordingImportUITests: XCTestCase {
     func testALongRecordingBecomesItsSwings() throws {
         continueAfterFailure = false
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = KeptOutsideGit.root
         let recording = root.appendingPathComponent("Own Swings/IMG_0217.MOV")
         let looks = root.appendingPathComponent("TestResults/live-replay/tracks-other/IMG_0217.csv")
         guard FileManager.default.fileExists(atPath: recording.path), FileManager.default.fileExists(atPath: looks.path) else {
@@ -1784,13 +1835,11 @@ final class FilmUITests: XCTestCase {
     /// git: without it the test is skipped.
     func testARealSwingIsFilmedSavedAndAnalysed() throws {
         continueAfterFailure = false
-        let clip = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let clip = KeptOutsideGit.root
             .appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.mov")
         // The simulator can't run the pose check, so the looks the Mac's replay saved for this
         // clip stand in for it (`LiveSwingReplayTests` writes them)
-        let looks = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let looks = KeptOutsideGit.root
             .appendingPathComponent("TestResults/live-replay/tracks/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.csv")
         guard FileManager.default.fileExists(atPath: clip.path), FileManager.default.fileExists(atPath: looks.path) else {
             throw XCTSkip("The 17 Nov range clip or its saved looks are not on this Mac (they are kept outside git)")
@@ -1884,8 +1933,7 @@ final class FilmUITests: XCTestCase {
     /// on the Mac. The swing and the focus are removed at the end.
     func testAFilmedSwingIsJudgedAgainstTheFocus() throws {
         continueAfterFailure = false
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = KeptOutsideGit.root
         let clip = root.appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.mov")
         let looks = root.appendingPathComponent("TestResults/live-replay/tracks/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.csv")
         guard FileManager.default.fileExists(atPath: clip.path), FileManager.default.fileExists(atPath: looks.path) else {
@@ -1975,8 +2023,7 @@ final class FilmUITests: XCTestCase {
     /// for the camera, as in `testARealSwingIsFilmedSavedAndAnalysed`.
     func testAPracticeSwingIsCheckedAndNotKept() throws {
         continueAfterFailure = false
-        let repository = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let repository = KeptOutsideGit.root
         let clip = repository.appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.mov")
         let looks = repository.appendingPathComponent("TestResults/live-replay/tracks/20261117-173920_dtl_7iron_1920x1080_240fps_Auto.csv")
         guard FileManager.default.fileExists(atPath: clip.path), FileManager.default.fileExists(atPath: looks.path) else {
@@ -2056,7 +2103,9 @@ final class FilmUITests: XCTestCase {
         XCTAssertTrue(setup.exists, "the view and the club are one control")
         XCTAssertTrue(app.buttons["How to film"].exists)
         XCTAssertFalse(app.tabBars.buttons["Swings"].isHittable, "no bottom row over the camera")
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'OK: ' OR label BEGINSWITH 'Check: '")).count >= 2, "the level and the framing are checked")
+        // On the simulator neither can be judged, and the chips say so without a warning
+        let checks = "label BEGINSWITH 'OK: ' OR label BEGINSWITH 'Check: ' OR label == 'Checking level' OR label BEGINSWITH 'Stand where'"
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: checks)).count >= 2, "the level and the framing are checked")
         shot("1_ready")
 
         // The one control sets both. Swings is still underneath with its own "Wedges" chip, so a
@@ -2138,8 +2187,141 @@ final class FilmUITests: XCTestCase {
         let view = app.buttons["practice.viewSaved"]
         XCTAssertTrue(view.waitForExistence(timeout: 5), "what the session saved, with a way to see it")
         shot("6_after")
+        // The session's readout, from the same strip
+        let readout = app.buttons["practice.readout"]
+        XCTAssertTrue(readout.exists, "the session's readout, beside the way to its swings")
+        readout.tap()
+        XCTAssertTrue(app.navigationBars["Session Readout"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 swing"].waitForExistence(timeout: 5), "it counts the session's own swings")
+        shot("7_readout")
+        app.buttons["sheet.close"].tap()
+        XCTAssertTrue(view.waitForExistence(timeout: 5), "the strip is still there after the readout")
         view.tap()
         XCTAssertTrue(LibraryTiles.homeIsBack(app), "back on Swings, with the tab bar")
+    }
+}
+
+// MARK: - AdviceSourcesUITests
+
+/// Settings › Help › Where the Advice Comes From (coach plan stage 4, 8 Dec 2026). With
+/// `UX_TOUR_DIR` set it saves a picture of the page. It opens no link: that leaves the app.
+final class AdviceSourcesUITests: XCTestCase {
+    func testThePageListsTheSources() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--open-screen", "settings"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 30))
+        let row = app.buttons["settings.adviceSources"]
+        for _ in 0 ..< 8 where !row.exists || !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable, "Help has the row")
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Where the Advice Comes From"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The advice is the app's own, written from the research listed here, in its own words."].exists)
+        // A source by its register id: Grober and Cholewicki's tempo paper
+        let source = app.buttons["adviceSources.BIO-28"]
+        for _ in 0 ..< 8 where !source.exists || !source.isHittable { app.swipeUp() }
+        XCTAssertTrue(source.exists, "the tempo paper is listed")
+        XCTAssertTrue(source.label.contains("Grober"), "with its authors: \(source.label)")
+        if let folder = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("advice_sources.png"))
+        }
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5), "back to Settings")
+    }
+}
+
+// MARK: - FocusFirstSwingsUITests
+
+/// The focus screen's "First five swings of each session" (coach stage 3, W1). The focus is set
+/// as if 60 days ago (`--focus-set-back`, which also counts the fixtures' unset views as from
+/// behind), so the fixture swings are its reps; it is stopped again each time.
+final class FocusFirstSwingsUITests: XCTestCase {
+    /// The fixture session's first five swings hold two that were measured: under three, so
+    /// nothing is said of them
+    func testNothingIsSaidOfFirstSwingsThatWereTooFewToJudge() throws {
+        try openFocus(extra: []) { app in
+            XCTAssertTrue(app.staticTexts["3 of 3 so far. Too early to tell: 20 reps needed."].exists, "the session's reps are counted")
+            // By their words: the progress card's own identifier hides its texts' identifiers
+            let line = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "last session.")).firstMatch
+            XCTAssertFalse(line.exists, "two judged of the first five: no line")
+            XCTAssertFalse(app.staticTexts["First five swings of each session"].exists)
+        }
+    }
+
+    /// With a tally, the line as the plan words it (the figures are given by a launch argument)
+    func testTheFocusScreenSaysWhatTheFirstFiveSwingsShowed() throws {
+        try openFocus(extra: ["--focus-fake-first-swings", "4,5"]) { app in
+            XCTAssertTrue(app.staticTexts["First five swings of each session"].exists)
+            XCTAssertTrue(app.staticTexts["4 of 5 last session. These show what has stuck; the rest show how you're hitting it today."].exists)
+            if let folder = ProcessInfo.processInfo.environment["UX_TOUR_DIR"] {
+                try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: folder).appendingPathComponent("focus_first_swings.png"))
+            }
+        }
+    }
+
+    /// Sets the tempo focus, opens its screen, runs `check`, and stops the focus whatever it found
+    private func openFocus(extra: [String], check: (XCUIApplication) -> Void) throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--focus-set-back", "--open-screen", "settings"] + extra
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 30))
+        let focusRow = app.buttons["settings.focus"]
+        XCTAssertTrue(focusRow.waitForExistence(timeout: 5))
+        focusRow.tap()
+        let choice = app.buttons["focus.choice.tempoQuick"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        var waited = 0.0
+        while !app.buttons["focus.choice.overTheTop"].isEnabled, waited < 90 {
+            Thread.sleep(forTimeInterval: 0.5)
+            waited += 0.5
+        }
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        let row = app.buttons["focus.row"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Swings says what is being worked on")
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["focus.next"].waitForExistence(timeout: 30))
+        check(app)
+        let stop = app.buttons["focus.stop"]
+        for _ in 0 ..< 4 where !stop.isHittable { app.swipeUp() }
+        stop.tap()
+        let confirm = app.buttons["Stop"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "no focus, no row")
+    }
+}
+
+// MARK: - SessionReadoutUITests
+
+/// The coach's session readout (stage 2, 8 Dec 2026) from a session's line on Swings. It changes
+/// nothing in the library.
+final class SessionReadoutUITests: XCTestCase {
+    func testTheReadoutOpensFromASessionOnSwings() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+        guard LibraryTiles.own(app).firstMatch.waitForExistence(timeout: 30) else { throw XCTSkip("Needs a swing in the library") }
+
+        let link = app.buttons.matching(identifier: "session.readout").firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5), "each session's line has its readout")
+        link.tap()
+        XCTAssertTrue(app.navigationBars["Session Readout"].waitForExistence(timeout: 5))
+        let count = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ swings?'")).firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 5), "how many swings the session holds")
+        // Analysed swings say something: what stood out, what wasn't checked, or that they are still being analysed
+        let parts = ["readout.What stood out", "readout.Not checked", "readout.Tempo", "readout.Next time", "readout.Still analysing"]
+        XCTAssertTrue(parts.contains { app.descendants(matching: .any)[$0].waitForExistence(timeout: 3) }, "the readout has a part to show")
+        app.buttons["sheet.close"].tap()
+        XCTAssertTrue(LibraryTiles.homeIsBack(app), "back on Swings")
+
+        // While selecting, the link is put away: a tap there would not pick a swing
+        app.buttons["Select"].firstMatch.tap()
+        XCTAssertFalse(link.waitForExistence(timeout: 2), "no readout while selecting")
     }
 }
 
@@ -2370,5 +2552,244 @@ final class ReviewSoundNumberAndSelectAllUITests: XCTestCase {
         XCTAssertEqual(session.label, "Select All", "and unpicked")
         XCTAssertTrue(app.navigationBars.staticTexts["Select Swings"].waitForExistence(timeout: 3))
         app.buttons["library.select"].firstMatch.tap()
+    }
+}
+
+/// Where the UI tests find what is kept outside git (`TestVideos/`, `TestResults/`, `Own Swings/`).
+/// Those folders exist only in the main checkout, so a run from a git worktree looks there; beside
+/// its own sources it would find nothing and skip (6 Dec 2026). The Core tests have the same lookup
+/// in `FlushedGolfCoreTests/KeptOutsideGit.swift`.
+private enum KeptOutsideGit {
+    static let root: URL = {
+        let checkout = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // FlushedGolfUITests
+            .deletingLastPathComponent() // FlushedGolfApp
+            .deletingLastPathComponent()
+        // In a worktree `.git` is a file, "gitdir: <main>/.git/worktrees/<name>", and that folder's
+        // `commondir` names the main `.git` (relative to it, usually "../..").
+        guard let text = try? String(contentsOf: checkout.appendingPathComponent(".git"), encoding: .utf8),
+              let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else {
+            return checkout
+        }
+        func resolve(_ path: String, against folder: URL) -> URL {
+            (path.hasPrefix("/") ? URL(fileURLWithPath: path) : folder.appendingPathComponent(path)).standardizedFileURL
+        }
+        let gitDir = resolve(line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces), against: checkout)
+        guard let common = try? String(contentsOf: gitDir.appendingPathComponent("commondir"), encoding: .utf8) else {
+            return checkout
+        }
+        return resolve(common.trimmingCharacters(in: .whitespacesAndNewlines), against: gitDir).deletingLastPathComponent()
+    }()
+}
+
+// MARK: - Deleting from Swings
+
+/// The question before a swing is deleted comes up beside that swing. Until 8 Dec 2026 it was asked
+/// of the whole screen and came up at its top, away from a swing lower down.
+final class DeleteQuestionUITests: XCTestCase {
+    /// The picture of the question, kept when the test passes too: where it comes up is the point
+    private func keep(_ screenshot: XCUIScreenshot) {
+        let picture = XCTAttachment(screenshot: screenshot)
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    func testTheDeleteQuestionComesUpBesideItsSwing() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+
+        guard LibraryTiles.own(app).firstMatch.waitForExistence(timeout: 30) else {
+            throw XCTSkip("Needs a swing in the library")
+        }
+        let screen = app.windows.firstMatch.frame
+        // A swing in the lower half of the screen: the first one sits under the top, where the
+        // question came up anyway
+        app.swipeUp()
+        let low = LibraryTiles.all(app).first { $0.isHittable && $0.frame.midY > screen.height * 0.5 && $0.frame.midY < screen.height * 0.8 }
+        guard let tile = low else { throw XCTSkip("Needs a swing in the lower half of the screen") }
+        let tileFrame = tile.frame
+        let name = tile.label
+
+        tile.press(forDuration: 1.0)
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "the swing's menu has Delete")
+        delete.tap()
+        let confirm = app.buttons["Delete swing"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the question is asked")
+        Thread.sleep(forTimeInterval: 1)
+        keep(XCUIScreen.main.screenshot())
+
+        let asked = confirm.frame
+        let gap = max(0, max(tileFrame.minY - asked.maxY, asked.minY - tileFrame.maxY))
+        // Leave the library as it was, whatever is found
+        let cancel = app.buttons["Cancel"]
+        // Beside its swing or button the question has no Cancel: a tap outside it closes it. Over the
+        // large title, as the screen tour closes a swing's menu.
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.16)).tap() }
+        XCTAssertLessThanOrEqual(gap, 160, "the question (\(asked)) is beside its swing (\(tileFrame))")
+        XCTAssertFalse(confirm.waitForExistence(timeout: 2), "the question closed")
+        // Not a count: the list keeps only the rows near the screen, and the count moves with it
+        // By predicate: a row's label (its findings spoken) passes the 128 characters a subscript query takes
+        let still = app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
+        XCTAssertTrue(still.waitForExistence(timeout: 5), "nothing was deleted: \(name) is still there")
+    }
+
+    /// Deleting what is selected is asked beside the bar's Delete button, not at the screen's top
+    func testTheSelectionsDeleteQuestionComesUpBesideItsButton() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting"]
+        app.launch()
+
+        let tile = LibraryTiles.own(app).firstMatch
+        guard tile.waitForExistence(timeout: 30) else { throw XCTSkip("Needs a swing in the library") }
+        let before = LibraryTiles.all(app).count
+        app.buttons["library.select"].tap()
+        tile.tap()
+        let delete = app.buttons["library.deleteSelected"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        let button = delete.frame
+        delete.tap()
+        let confirm = app.buttons["Delete swing"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the question is asked")
+        Thread.sleep(forTimeInterval: 1)
+        keep(XCUIScreen.main.screenshot())
+
+        let asked = confirm.frame
+        let gap = max(0, button.minY - asked.maxY)
+        // Leave the library as it was, whatever is found
+        let cancel = app.buttons["Cancel"]
+        // Beside its swing or button the question has no Cancel: a tap outside it closes it. Over the
+        // large title, as the screen tour closes a swing's menu.
+        if cancel.exists { cancel.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.16)).tap() }
+        XCTAssertLessThanOrEqual(gap, 160, "the question (\(asked)) is beside its button (\(button))")
+        XCTAssertFalse(confirm.waitForExistence(timeout: 2), "the question closed")
+        app.buttons["library.select"].tap()
+        XCTAssertEqual(LibraryTiles.all(app).count, before, "nothing was deleted")
+    }
+
+    /// On the replay after a filmed swing, the question comes up beside Delete This Swing
+    func testTheReplaysDeleteQuestionComesUpBesideItsButton() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // Film opened by its launch argument, not its tab: closed, the Duo has no tab bar to tap
+        app.launchArguments = ["--uitesting", "--open-screen", "film", "--fake-camera", "--tv-fake-swing"]
+        app.launch()
+        let start = app.buttons["practice.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: start)], timeout: 15), .completed)
+        start.tap()
+        let fake = app.buttons["debug.fakeSwing"]
+        guard fake.waitForExistence(timeout: 10) else { throw XCTSkip("Needs a Debug build") }
+        fake.tap()
+        let yes = app.buttons["practice.call.good"]
+        if yes.waitForExistence(timeout: 5) { yes.tap() }
+        guard app.staticTexts["practice.replay.saved"].waitForExistence(timeout: 10) else {
+            throw XCTSkip("Needs a swing in the library to hand to the session")
+        }
+
+        let delete = app.buttons["practice.replay.delete"]
+        let button = delete.frame
+        delete.tap()
+        let confirm = app.buttons["Delete swing"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the question is asked")
+        Thread.sleep(forTimeInterval: 1)
+        keep(XCUIScreen.main.screenshot())
+        let asked = confirm.frame
+        let gap = max(0, button.minY - asked.maxY)
+
+        // Leave the library as it was, whatever is found: the handed-over swing is one of its own
+        let keep = app.buttons["Keep it"]
+        if keep.exists { keep.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.16)).tap() }
+        XCTAssertFalse(confirm.waitForExistence(timeout: 2), "the question closed")
+        if app.buttons["practice.replay.close"].exists { app.buttons["practice.replay.close"].tap() }
+        let end = app.buttons["practice.endSession"]
+        if end.waitForExistence(timeout: 5) {
+            end.tap()
+            let sure = app.alerts.buttons["End Session"]
+            if sure.waitForExistence(timeout: 5) { sure.tap() }
+        }
+        XCTAssertLessThanOrEqual(gap, 160, "the question (\(asked)) is beside its button (\(button))")
+    }
+}
+
+// MARK: - The library's backup
+
+/// Settings › Swings: a backup is made, a swing is deleted, and reading the backup brings that
+/// swing back and leaves the others (8 Dec 2026). The folder is given by launch arguments:
+/// the folder picker belongs to Files and is not driven here.
+final class LibraryBackupUITests: XCTestCase {
+    private func keep(_ screenshot: XCUIScreenshot) {
+        let picture = XCTAttachment(screenshot: screenshot)
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    private func openSettingsRow(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.navigationBars["Swings"].buttons["Settings"].tap()
+        let row = app.buttons[identifier]
+        _ = app.navigationBars["Settings"].waitForExistence(timeout: 5)
+        for _ in 0 ..< 6 where !row.exists || !row.isHittable { app.swipeUp() }
+        return row
+    }
+
+    func testADeletedSwingComesBackFromABackup() throws {
+        continueAfterFailure = false
+        let place = FileManager.default.temporaryDirectory.appendingPathComponent("backup-uitest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: place) }
+        let app = XCUIApplication()
+        app.launchArguments = ["--uitesting", "--backup-folder", place.path, "--restore-folder", place.path]
+        app.launch()
+
+        let tile = LibraryTiles.own(app).firstMatch
+        guard tile.waitForExistence(timeout: 30) else { throw XCTSkip("Needs a swing in the library") }
+        // The start of its label ("Swing 1, Driver, 16:48"): the whole is too long to ask for by
+        let name = tile.label.components(separatedBy: ", ").prefix(3).joined(separator: ", ")
+        let swing = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+
+        // A backup
+        let backUp = openSettingsRow("settings.backUp", in: app)
+        XCTAssertTrue(backUp.waitForExistence(timeout: 5), "Settings has Back Up Library")
+        keep(XCUIScreen.main.screenshot())
+        backUp.tap()
+        let made = app.alerts["Backup Made"]
+        XCTAssertTrue(made.waitForExistence(timeout: 120), "the backup is made")
+        keep(XCUIScreen.main.screenshot())
+        made.buttons["OK"].tap()
+        let folders = try FileManager.default.contentsOfDirectory(atPath: place.path)
+        XCTAssertEqual(folders.count, 1, "one finished folder: \(folders)")
+        XCTAssertTrue(folders[0].hasPrefix("Flushed Golf Backup "))
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+
+        // The first swing is deleted
+        XCTAssertTrue(tile.waitForExistence(timeout: 10))
+        app.buttons["library.select"].tap()
+        tile.tap()
+        let delete = app.buttons["library.deleteSelected"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let confirm = app.buttons["Delete swing"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the question is asked")
+        confirm.tap()
+        XCTAssertTrue(swing.waitForNonExistence(timeout: 10), "\(name) is deleted")
+        let select = app.buttons["library.select"]
+        if app.buttons["library.deleteSelected"].exists, select.exists { select.tap() }
+
+        // Reading the backup brings it back
+        let restore = openSettingsRow("settings.restore", in: app)
+        XCTAssertTrue(restore.waitForExistence(timeout: 5), "Settings has Restore From Backup")
+        restore.tap()
+        let done = app.alerts["Restore Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 120), "the backup is read")
+        keep(XCUIScreen.main.screenshot())
+        let said = done.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " ")
+        XCTAssertTrue(said.contains("Added 1 swing."), said)
+        done.buttons["OK"].tap()
+        app.navigationBars["Settings"].buttons["sheet.close"].tap()
+        XCTAssertTrue(swing.waitForExistence(timeout: 10), "\(name) is back")
+        keep(XCUIScreen.main.screenshot())
     }
 }

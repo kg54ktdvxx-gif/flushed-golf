@@ -6,15 +6,18 @@
 # Usage:
 #   Scripts/sign_and_install_device.sh <path/to/FlushedGolf.app> [device-udid]
 #
-# Build the unsigned app first:
+# Build the unsigned app first. Phone builds are optimised (Release) since 22 Nov 2026, and the
+# owner's builds show the coach's text before a golf coach has reviewed it (COACH_PREVIEW; decision
+# C2, 7 Dec 2026): this script refuses an app built without it.
 #   xcodebuild build -project FlushedGolfApp/FlushedGolf.xcodeproj -scheme FlushedGolf \
-#     -configuration Debug -destination 'id=<udid>' -derivedDataPath <dd> \
-#     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+#     -configuration Release -destination 'id=<udid>' -derivedDataPath <dd> \
+#     FLUSHED_COACH_PREVIEW=COACH_PREVIEW CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
 #
 # Environment overrides:
 #   PROFILE   path to the .mobileprovision (in Scripts/local.env)
 #   IDENTITY  codesign identity, by hash when two certificates share a name (in Scripts/local.env)
 #   NO_LAUNCH set to 1 to install without launching
+#   STORE_TEXT set to 1 to sign an app built without COACH_PREVIEW (the App Store's coach text) on purpose
 #   NO_INSTALL set to 1 to sign only. Read the signed app's entitlements before anything goes on
 #             the phone (codesign -d --entitlements - <app>): the app group decides where the
 #             library lives, and a build without it lost the library on 19 Nov 2026. Then install
@@ -30,6 +33,8 @@ PROFILE=${PROFILE:?set PROFILE in Scripts/local.env}
 IDENTITY=${IDENTITY:?set IDENTITY in Scripts/local.env}
 
 [[ -d "$APP" ]] || { echo "not an app bundle: $APP" >&2; exit 1; }
+# The owner's phone gets the owner's coach text, marked as a preview (Scripts/check_coach_preview.sh)
+[[ "${STORE_TEXT:-0}" == 1 ]] || "$REPO_ROOT/Scripts/check_coach_preview.sh" owner "$APP"
 [[ -f "$PROFILE" ]] || { echo "profile not found: $PROFILE (regenerate with asc profiles create, see Docs/CAPTURE_PROBE_CHECKLIST.md)" >&2; exit 1; }
 
 WORK=$(mktemp -d)

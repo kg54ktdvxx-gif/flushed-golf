@@ -83,7 +83,7 @@ for ((i = 0; i < COUNT; i++)); do
 
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
-    xcrun coremlc compile "$source" "$work" --platform iOS --deployment-target 27.0 > /dev/null
+    xcrun coremlc compile "$source" "$work" --platform iOS --deployment-target 26.0 > /dev/null
     rm -rf "$OUT_DIR/$name.mlmodelc"
     mv "$work/$name.mlmodelc" "$OUT_DIR/$name.mlmodelc"
     rm -rf "$work"

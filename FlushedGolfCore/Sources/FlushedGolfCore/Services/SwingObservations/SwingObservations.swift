@@ -151,7 +151,7 @@ public struct SwingObservations: Equatable, Sendable {
     }
 
     /// Why a check from behind wasn't made
-    public enum Missing: String, Equatable, Sendable {
+    public enum Missing: String, Codable, Equatable, Sendable {
         /// `tooFewPoints`: the club head wasn't seen where the check looks (and stayed in the picture)
         case faceOn, viewUnknown, noHands, noShoulder, tooFewPoints
         /// The club head left the picture while the swing was made: there is no path of it, or
@@ -206,6 +206,25 @@ public struct SwingObservations: Equatable, Sendable {
     /// How much of the downswing's stored head positions were seen, 0 to 1; nil when not known
     public var downswingSeen: Double?
 
+    /// What each check from behind had to go on, kept so a library's swings can be asked why a
+    /// check wasn't made (`SessionReadoutTableTests`, 8 Dec 2026). Nil where the check never
+    /// got as far as counting.
+    public struct Counted: Equatable, Sendable {
+        /// The whole way down
+        public var down: SeenCount?
+        /// The track: both ways between 30% and 70% of the way up, and whether the two could be
+        /// compared at any height there
+        public var trackBack: SeenCount?
+        public var trackDown: SeenCount?
+        public var trackCompared = false
+        /// The plane: the way down from shoulder to hand height, and whether the head went
+        /// unseen through any of it
+        public var plane: SeenCount?
+        public var planeOutOfSight: Bool?
+    }
+
+    public var counted = Counted()
+
     /// Within this many club lengths of the backswing is "the same track"
     public static let sameTrack = 0.10
     /// How far past a plane line, in club lengths, counts as over it
@@ -235,7 +254,7 @@ public extension SwingObservations {
     }
 
     /// The stored head positions in a stretch: seen, and filled in between seen ones
-    struct SeenCount: Equatable, Sendable {
+    public struct SeenCount: Equatable, Sendable {
         public var seen = 0
         public var filled = 0
         public var total: Int { seen + filled }
@@ -308,12 +327,19 @@ public extension SwingObservations {
         guard clubLength > 0.01 else { return without(.noHands) }
 
         let sorted = path.sorted { $0.time < $1.time }
+        // A stretch with no points at all is enough only for a path saved before its points
+        // said whether the head was seen. Until 8 Dec 2026 it was enough for any path: a check
+        // was "made" with nothing where it looks (one of the owner's 28 Nov swings, and one of
+        // the kept 240 fps clips).
+        let knowsSeen = sorted.contains { $0.seen != nil }
+        func enough(_ count: SeenCount) -> Bool { count.total == 0 ? !knowsSeen : count.isEnough }
         let backswing = seenStretches(sorted, from: swing.takeaway.time, to: swing.top.time, shown: shown)
         let downswing = seenStretches(sorted, from: swing.top.time, to: swing.impact.time, shown: shown)
 
         // Outside, away from the golfer: the way from the hands to the ball
         let outside: CGFloat = ball.x >= hands.x ? 1 : -1
         let wholeDown = seenCount(sorted, from: swing.top.time, to: swing.impact.time, shown: shown)
+        result.counted.down = wholeDown
         if wholeDown.total > 0 { result.downswingSeen = Double(wholeDown.seen) / Double(wholeDown.total) }
         // The top: the highest the club head went on the way back
         if let top = backswing.joined().min(by: { $0.y < $1.y }),
@@ -323,7 +349,10 @@ public extension SwingObservations {
             let band = (min(ball.y + rise * 0.3, ball.y + rise * 0.7), max(ball.y + rise * 0.3, ball.y + rise * 0.7))
             let back = seenCount(sorted, from: swing.takeaway.time, to: swing.top.time, heights: band, shown: shown)
             let down = seenCount(sorted, from: swing.top.time, to: swing.impact.time, heights: band, shown: shown)
-            if back.isEnough, down.isEnough {
+            result.counted.trackBack = back
+            result.counted.trackDown = down
+            result.counted.trackCompared = true
+            if enough(back), enough(down) {
                 result.path = compared
             } else {
                 result.pathMissing = unseen
@@ -344,7 +373,9 @@ public extension SwingObservations {
         let planeSeen = seenCount(
             sorted, from: swing.top.time, to: swing.impact.time, heights: (min(shoulder.y, hands.y), max(shoulder.y, hands.y)), shown: shown
         )
-        if !outOfSight, planeSeen.isEnough {
+        result.counted.plane = planeSeen
+        result.counted.planeOutOfSight = outOfSight
+        if !outOfSight, enough(planeSeen) {
             result.plane = planeZone(downswing: Array(downswing.joined()), ball: ball, hands: hands, shoulder: shoulder, clubLength: clubLength)
         }
         if result.plane == nil { result.planeMissing = unseen }

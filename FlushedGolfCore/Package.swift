@@ -1,8 +1,9 @@
 // swift-tools-version: 6.0
 // The swift-tools-version declares the minimum version of Swift required to build this package.
 //
-// ⚠️ CRITICAL: iOS 27 is the REQUIRED MINIMUM - NO BACKWARD COMPATIBILITY
-// This app is built exclusively for the latest OS versions to leverage cutting-edge features:
+// iOS 26 is the minimum since 1.1.0 (the owner, 28 Dec 2026): a third of the iPhones that see the owner's
+// other apps run something older than iOS 27. Anything newer goes behind `if #available`.
+// It builds on:
 // - iOS 26 Liquid Glass UI
 // - Advanced Camera Capture controls
 // - Latest Vision framework optimizations
@@ -15,7 +16,7 @@ import PackageDescription
 let package = Package(
     name: "FlushedGolf",
     platforms: [
-        .iOS("27.0"),
+        .iOS("26.0"),
         // macOS for the FlushedGolfValidator app, PipelineDiagnostics and `swift test`
         .macOS(.v15),
     ],

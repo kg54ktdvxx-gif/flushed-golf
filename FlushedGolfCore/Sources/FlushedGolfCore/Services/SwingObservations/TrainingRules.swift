@@ -25,19 +25,31 @@ public struct RepMeasure: Codable, Equatable, Sendable {
     public var planeFault: SwingObservations.Zone?
     /// The downswing's track against the backswing; nil when it wasn't checked
     public var track: SwingObservations.Track?
+    /// Why a check from behind wasn't made, as the swing's own screen says it
+    /// (`SwingCoaching.missingNote`); nil when both were made, and in a measure saved before
+    /// 8 Dec 2026. The session readout counts these (`SessionReadout`).
+    public var notChecked: SwingObservations.Missing?
+    /// Whether the swing was filmed at 240 frames a second; nil when the rate isn't known, and
+    /// in a measure saved before 8 Dec 2026. Below it the checks from behind have too few
+    /// frames to go on (measured on the owner's 28 Nov 2026 session: `SessionReadout`).
+    public var filmedAt240: Bool?
 
     public init(
         tempoRatio: Double? = nil,
         club: SimplifiedClubCategory? = nil,
         planeChecked: Bool = false,
         planeFault: SwingObservations.Zone? = nil,
-        track: SwingObservations.Track? = nil
+        track: SwingObservations.Track? = nil,
+        notChecked: SwingObservations.Missing? = nil,
+        filmedAt240: Bool? = nil
     ) {
         self.tempoRatio = tempoRatio
         self.club = club
         self.planeChecked = planeChecked
         self.planeFault = planeFault
         self.track = track
+        self.notChecked = notChecked
+        self.filmedAt240 = filmedAt240
     }
 
     public init(_ observations: SwingObservations) {
@@ -46,7 +58,9 @@ public struct RepMeasure: Codable, Equatable, Sendable {
             club: observations.tempo?.club,
             planeChecked: observations.plane != nil,
             planeFault: observations.plane?.fault,
-            track: observations.path?.track
+            track: observations.path?.track,
+            notChecked: SwingCoaching.missingReason(observations),
+            filmedAt240: observations.frameRate == nil ? nil : observations.filmedAt240
         )
     }
 }
@@ -286,10 +300,10 @@ public enum TrainingRules {
         case .keepGoing:
             return drill.map { "Keep going with \($0.title.lowercased())." } ?? "Keep going."
         case .moveOn:
-            return "Three sessions running at 8 in 10 or better. "
+            return "In three sessions running, 8 reps in 10 or more counted. "
                 + (drill.map { "Try the harder version: \($0.progression)" } ?? "Try a harder version of the drill.")
         case .stepBack:
-            return "Three sessions running under 4 in 10. "
+            return "In three sessions running, fewer than 4 reps in 10 counted. "
                 + (drill.map { "Try the easier version: \($0.regression)" } ?? "Try an easier version of the drill.")
         case .rethink:
             return "Five sessions with no change. Look at this focus again: try the other drill, or film a few swings to see what the app finds now."

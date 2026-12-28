@@ -611,7 +611,10 @@ public struct ClubTrailPostProcessor: Sendable {
     ///   - observations: Raw head detections, any order.
     ///   - targets: Processed frames without a head that may be inpainted.
     ///   - frameRate: Capture rate, used only for logging.
-    public func process(_ observations: [Observation], targets: [Target], frameRate: Double) -> Result {
+    ///   - joining: Stretches, seconds, the path is joined across however long they are (`HeadAcrossTheBody`).
+    public func process(
+        _ observations: [Observation], targets: [Target], frameRate: Double, joining: [ClosedRange<TimeInterval>] = []
+    ) -> Result {
         let sorted = observations.sorted { $0.frameIndex < $1.frameIndex }
 
         // Detector positions only, then the confidence floor
@@ -757,7 +760,7 @@ public struct ClubTrailPostProcessor: Sendable {
         let inpainted: TemporalClubInterpolator.InterpolationResult
         if let strikePlace {
             let doubled = fillable.values.map { TemporalClubInterpolator.Target(frameIndex: 2 * $0.frameIndex, timestamp: $0.timestamp, pivot: $0.pivot) }
-            let drawn = interpolator.interpolate(interpolationInput, targets: doubled)
+            let drawn = interpolator.interpolate(interpolationInput, targets: doubled, joining: joining)
             // Back to the clip's own frames, without the point between them
             inpainted = TemporalClubInterpolator.InterpolationResult(
                 allDetections: drawn.allDetections.filter { $0.frameIndex != strikePlace }.map {
@@ -775,7 +778,7 @@ public struct ClubTrailPostProcessor: Sendable {
                 )
             }
         } else {
-            inpainted = interpolator.interpolate(interpolationInput, targets: Array(fillable.values))
+            inpainted = interpolator.interpolate(interpolationInput, targets: Array(fillable.values), joining: joining)
         }
 
         // Face on, on a slow clip, a filled-in frame is put on the arc the head makes about the
@@ -910,6 +913,9 @@ public struct ClubTrailInputs: Sendable, Codable {
     public var proposals: ClubProposalSummary?
     /// Those frames, with every proposal and which is the club
     public var proposalFrames: [ClubProposalFrame]?
+    /// The stretches across the golfer's body the path is joined over (`HeadAcrossTheBody`), seconds;
+    /// their unsure heads are not in `observations`. Nil with none, and in inputs saved before 25 Dec 2026.
+    public var joinedStretches: [ClosedRange<TimeInterval>]?
     /// What the motion stage found head-like on each frame it looked at (diagnostics only)
     public var motionCandidates: [MotionCandidateFrame]?
 

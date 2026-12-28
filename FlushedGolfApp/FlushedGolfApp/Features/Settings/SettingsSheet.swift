@@ -26,6 +26,9 @@ enum PracticePreferences {
 // MARK: - SettingsSheet
 
 struct SettingsSheet: View {
+    /// The App Store's write-a-review page for this app (app 6758231416)
+    static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6758231416?action=write-review")!
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query private var allSwings: [RecordedSwing]
@@ -77,6 +80,13 @@ struct SettingsSheet: View {
                 }
 
                 section("Practice", footer: "The phone says when it is ready, when it saved a swing and the tempo, so you never need to look at it from the mat. Prompts play even with the silent switch on.") {
+                    // The waiting screen's tips, one after another (the owner, 7 Dec 2026); first,
+                    // so the footer about the voice sits under the voice rows
+                    NavigationLink { GolfTipsView() } label: {
+                        DesignRow(title: "Golf Tips") { DesignRowValue() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.golfTips")
                     Toggle(isOn: $voicePrompts) {
                         Text("Voice Prompts")
                             .font(Design.TextStyle.body)
@@ -107,7 +117,9 @@ struct SettingsSheet: View {
                 section("Help") {
                     opens("How to Film", identifier: "settings.howToFilm") { showSetupGuide = true }
                     // Here since the Tools menu on Swings went (redesign R5, 19 Nov 2026)
-                    opens("Replays on a TV", identifier: "settings.tvHelp") { showTVHelp = true }
+                    if TVSupport.hasOwnScreen {
+                        opens("Replays on a TV", identifier: "settings.tvHelp") { showTVHelp = true }
+                    }
                     // What each line on a swing means (the owner, 1 Dec 2026: users asked about the
                     // dotted, thin and thick white lines; "explain them in the settings area")
                     NavigationLink { LinesGuideView() } label: {
@@ -115,11 +127,22 @@ struct SettingsSheet: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.linesGuide")
+                    // What the coach's sentences rest on (coach plan stage 4, 8 Dec 2026)
+                    // In the owner's builds only until a golf coach has reviewed the advice
+                    if CoachPreview.offersCoachScreens {
+                        NavigationLink { AdviceSourcesView() } label: {
+                            DesignRow(title: "Where the Advice Comes From") { DesignRowValue() }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings.adviceSources")
+                    }
                 }
 
-                section("Swings", footer: deleteFailures > 0 ? "\(deleteFailures) files could not be removed. Deleting the app removes everything." : nil) {
+                section("Swings", footer: deleteFailures > 0 ? "\(deleteFailures) files could not be removed. Deleting the app removes everything." : LibraryInDeviceBackup.note) {
                     DesignRow(title: "Storage Used") { DesignRowValue(text: storageUsed, opens: false) }
                         .accessibilityElement(children: .combine)
+                    LibraryBackupRow(swings: allSwings.count)
+                    LibraryRestoreRow()
                     Button { confirmClearCache = true } label: { DesignRow(title: "Clear Cache") }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings.clearCache")
@@ -133,10 +156,13 @@ struct SettingsSheet: View {
 
                 #if DEBUG
                     section("Developer") {
-                        NavigationLink { CaptureProbeView() } label: {
-                            DesignRow(title: "Capture Probe") { DesignRowValue() }
+                        // It probes iOS 27's shutter priority
+                        if #available(iOS 27.0, *) {
+                            NavigationLink { CaptureProbeView() } label: {
+                                DesignRow(title: "Capture Probe") { DesignRowValue() }
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                         // Swing videos no swing points to, back in the library (19 Nov 2026)
                         LibraryRecoveryRow()
                             .frame(minHeight: 52)
@@ -201,6 +227,12 @@ struct SettingsSheet: View {
                 section("About") {
                     DesignRow(title: "Version") { DesignRowValue(text: settings.fullVersionString, opens: false) }
                         .accessibilityElement(children: .combine)
+                    // The App Store's own rating page (no ratings in any storefront on 8 Dec 2026)
+                    Link(destination: Self.writeReviewURL) {
+                        DesignRow(title: "Rate Flushed Golf") { DesignRowValue() }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings.rate")
                 }
             }
             .padding(.horizontal, Design.Space.margin)
@@ -209,6 +241,10 @@ struct SettingsSheet: View {
         }
         .designSheet(title: "Settings") { dismiss() }
         .task { storageUsed = settings.calculateStorageUsed() }
+        // A restore adds videos
+        .onChange(of: LibraryBackupRun.shared.state) { _, state in
+            if state == .idle { storageUsed = settings.calculateStorageUsed() }
+        }
         .sheet(isPresented: $showSetupGuide) {
             SetupGuideView(mode: .help) { showSetupGuide = false }
         }
@@ -324,11 +360,121 @@ struct SettingsSheet: View {
     }
 }
 
+// MARK: - AdviceSourcesView
+
+/// Settings › Help › Where the Advice Comes From: the research the coach's sentences rest on
+/// (coach plan stage 4; wording H1 and H2 of its §5). The list is `AdviceSources`, written from
+/// the research library by `Scripts/advice_sources.py`: each source the project read and that an
+/// entry behind a sentence cites. Names and titles only: no logos, and nothing that says an
+/// author or an organisation stands behind the app (licensing report §7.8).
+struct AdviceSourcesView: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("The advice is the app's own, written from the research listed here, in its own words.")
+                    .font(.subheadline)
+                    .foregroundStyle(Design.Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                if CoachPreview.audience == .owner {
+                    Text("Not yet: this build shows advice before a golf coach has reviewed it.")
+                        .font(.footnote)
+                        .foregroundStyle(Design.Palette.top)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("adviceSources.preview")
+                }
+                DesignGroup {
+                    ForEach(AdviceSources.all) { source in
+                        row(source)
+                    }
+                }
+            }
+            .padding(.horizontal, Design.Space.margin)
+            .padding(.vertical, 12)
+        }
+        .background(Design.Palette.ground)
+        .navigationTitle("Where the Advice Comes From")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("adviceSources")
+    }
+
+    @ViewBuilder
+    private func row(_ source: AdviceSources.Source) -> some View {
+        let detail = "\(source.authors), \(source.year). \(source.venue)"
+        if let link = source.link {
+            Button { openURL(link) } label: {
+                DesignRow(title: source.title, subtitle: detail) { DesignRowValue() }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens in your browser")
+            .accessibilityIdentifier("adviceSources.\(source.id)")
+        } else {
+            DesignRow(title: source.title, subtitle: detail) { EmptyView() }
+                .accessibilityIdentifier("adviceSources.\(source.id)")
+        }
+    }
+}
+
 // MARK: - LinesGuideView
 
 /// Settings › Help › Reading the Lines: each line drawn on a swing, in its own style, with what it
 /// means. Wording drafted 1 Dec 2026 and cut down the same day (the owner: "hard to understand"),
 /// for the owner to approve. What it says of the lines follows Docs/PLANE_LINES_REVIEW_2026-12-01.md.
+// MARK: - Golf Tips
+
+/// The tips shown while a clip is analysed, one after another in a random order (the owner,
+/// 7 Dec 2026): each stays for 3.5 seconds, then fades gently into the next, never the same one
+/// twice running. With VoiceOver on they wait for a double tap instead, so none is cut off mid-sentence.
+struct GolfTipsView: View {
+    /// How long a tip stays once it has faded in
+    static let hold: Duration = .seconds(3.5)
+    /// How long one tip takes to fade into the next, in seconds
+    static let fade = 0.8
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
+    @State private var shown = Int.random(in: WaitingThoughts.all.indices)
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Text(WaitingThoughts.all[shown].text)
+                .font(Design.TextStyle.screenTitle)
+                .foregroundStyle(Design.Palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(shown)
+                .transition(.opacity)
+        }
+        .padding(.horizontal, Design.Space.page)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(voiceOverOn ? "Double-tap for the next tip." : "")
+        .accessibilityAction {
+            advance()
+            AccessibilityNotification.Announcement(WaitingThoughts.all[shown].text).post()
+        }
+        .accessibilityIdentifier("golfTips.tip")
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .background { TipsBackdrop() }
+        .navigationTitle("Golf Tips")
+        .navigationBarTitleDisplayMode(.inline)
+        // The next tip after each hold and fade; none while VoiceOver is on
+        .task(id: voiceOverOn) {
+            guard !voiceOverOn else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: Self.hold + .seconds(Self.fade)) } catch { return }
+                advance()
+            }
+        }
+    }
+
+    private func advance() {
+        var generator = SystemRandomNumberGenerator()
+        let next = WaitingThoughts.next(after: shown, using: &generator)
+        withAnimation(.easeInOut(duration: Self.fade)) { shown = next }
+    }
+}
+
 struct LinesGuideView: View {
     private enum Sample {
         case shaft, shoulders, body, path
@@ -447,6 +593,16 @@ struct VoiceSettingsView: View {
 
     var body: some View {
         List {
+            // First on the page (the owner, 7 Dec 2026). The path is iOS 27's: "Spoken Content" has
+            // been "Read & Speak" since iOS 26 (read from the iOS 27.0 runtime's
+            // AccessibilitySettings.bundle, ReadAndSpeakSettings.strings, 7 Dec 2026). No public
+            // call opens that page: AXOpenSettingsFeature (AXSettings.h, iOS 27.2 SDK) lists six
+            // others, and the "App-prefs:" addresses are private.
+            Section {
+            } footer: {
+                Text("For a more natural voice, open the Settings app, then Accessibility › Read & Speak › Voices › English, and download a voice marked Premium or Enhanced. It appears here once it has downloaded.")
+                    .accessibilityIdentifier("voice.note")
+            }
             Section {
                 row(title: "Automatic", detail: "The best voice on this iPhone", identifier: "")
             }
@@ -459,10 +615,6 @@ struct VoiceSettingsView: View {
                         }
                     }
                 }
-            }
-            Section {
-            } footer: {
-                Text("For a more natural voice, open the Settings app, then Accessibility › Spoken Content › Voices › English, and download a voice marked Premium or Enhanced. It appears here once it has downloaded.")
             }
         }
         .navigationTitle("Voice")

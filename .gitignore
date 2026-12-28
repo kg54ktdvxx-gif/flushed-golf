@@ -48,6 +48,8 @@ __pycache__/
 *.mlpackage/
 *.mlpackage.bak/
 !MLTraining/Models/*/*.mlpackage/
+!FlushedGolfCore/Sources/FlushedGolfCore/Resources/Models/*.mlpackage/
+# Scripts/check_models.sh fails if anything in those two model folders is ignored.
 
 # Test videos (large files)
 TestVideos/*.mp4
@@ -62,7 +64,9 @@ TestVideos/*.analysis.json
 TestVideos/run_local_test.sh
 
 # Claude conversation data
-.claude/
+# Local Claude Code settings stay out; the project's skills (.claude/skills/verify-flushedgolf) are committed.
+.claude/*
+!.claude/skills/
 .agents/
 
 # MCP / Claude Code tool configs (per-machine paths)

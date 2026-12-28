@@ -8,7 +8,7 @@ It films a swing at 240 frames a second, notices each swing by itself, follows t
 
 | Folder | What it holds |
 |---|---|
-| `FlushedGolfApp/` | The iPhone app (SwiftUI, SwiftData; iOS 27, iPhone only) and its tests |
+| `FlushedGolfApp/` | The iPhone app (SwiftUI, SwiftData; iOS 26 or later, iPhone only) and its tests |
 | `FlushedGolfCore/` | The analysis: club tracking, swing finding, tempo, plane lines, coaching; a Swift package with its tests and the compiled club model |
 | `MLTraining/Models/` | The club keypoint model (YOLO11n-pose): Core ML package, PyTorch weights and the labels of the fine-tune |
 | `MLTraining/Scripts/stage9/`, `audit/` | The tools used to fine-tune the club model and to judge it on video frames |
@@ -27,7 +27,7 @@ The package's tests run with `cd FlushedGolfCore && swift test`. Tests that need
 
 - The club detector is an Ultralytics YOLO11n-pose model, licensed AGPL-3.0, which is why this whole project is AGPL-3.0.
 - It was trained on the author's own images and on the "Golf Swing Analyzer" dataset by bosharluke on Roboflow Universe (CC BY 4.0), then fine-tuned on frames of the author's own swings.
-- Body pose comes from Apple's Vision framework; coaching text, where available, from Apple's on-device language model.
+- Body pose comes from Apple's Vision framework. The coaching text is the app's own fixed wording, chosen from what it measured.
 
 ## Privacy
 

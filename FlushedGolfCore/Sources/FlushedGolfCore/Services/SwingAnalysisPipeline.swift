@@ -310,9 +310,10 @@ public struct SwingAnalysisResult: Sendable, Codable {
 
 public extension SwingAnalysisResult {
     /// What the app shows: with no swing found from the club, no phase labels on the frames and no
-    /// swing timing. The labels and the tempo then come from the phase models, which are wrong on
-    /// three of five clips; analyses from 18 Nov 2026 already carry no timing, and this also covers
-    /// the ones saved before. Unchanged when a swing was found.
+    /// swing timing. Analyses saved from 18 Nov 2026 carry no such timing and those from 6 Dec 2026
+    /// no such labels; older ones have them, guessed by the phase models (wrong on three of five
+    /// clips) or, from 23 Nov, from the body pose, and this removes them when they are read.
+    /// Unchanged when a swing was found.
     func withoutGuessedPhases() -> SwingAnalysisResult {
         guard clubSwing == nil else { return self }
         var copy = self
@@ -1501,6 +1502,8 @@ public final class SwingAnalysisPipeline: Sendable {
             CameraViewDetectionResult(view: $0, confidence: 1, dtlScore: $0 == .downTheLine ? 1 : 0, faceOnScore: $0 == .faceOn ? 1 : 0)
         } ?? CameraViewDetector().detectView(from: earlyPoseFrames)
         let isDTL = earlyCameraViewResult.view == .downTheLine
+        // How long before the top the motion stage starts, and the resting club's own check ends
+        let motionBefore = MotionHeadStage.before(earlyCameraViewResult.view, frameRate: frameRate)
         FGLog.pipeline.info(
             "📷 Early camera view: \(earlyCameraViewResult.view.displayName) (confidence: \(String(format: "%.1f%%", earlyCameraViewResult.confidence * 100)), dtl=\(String(format: "%.2f", earlyCameraViewResult.dtlScore)), faceOn=\(String(format: "%.2f", earlyCameraViewResult.faceOnScore)))"
         )
@@ -1672,7 +1675,7 @@ public final class SwingAnalysisPipeline: Sendable {
         // The club at rest before the swing: where the detector's most confident "club" is
         // something else while the club is still seen lying where it was, the proposal on the
         // club is the club, and a frame with no such proposal has no club head (`RestingClub`).
-        // Settled here, before the motion stage, which looks only from 0.4 s before the top.
+        // Settled here, before the motion stage, which looks only from `motionBefore` seconds before the top.
         var restSettled = RestingClub.Settled()
         var takenAtRest: [Int: Int] = [:]
         if let swing = clubSwing, !roughSwing {
@@ -1690,7 +1693,7 @@ public final class SwingAnalysisPipeline: Sendable {
                 )
             }
             restSettled = RestingClub.settle(
-                atRest, swing: swing, aspect: CGFloat(videoAspectRatio), until: swing.top.time - MotionHeadStage.before
+                atRest, swing: swing, aspect: CGFloat(videoAspectRatio), until: swing.top.time - motionBefore
             )
             if !restSettled.isEmpty {
                 takenAtRest = Self.settleProposals(
@@ -1740,6 +1743,8 @@ public final class SwingAnalysisPipeline: Sendable {
         // club (which one: 1 for its second), and what was changing under each proposal
         var proposalsTaken: [Int: Int] = takenAtRest
         var proposalSupport: [Int: [Double]] = [:]
+        // The club's length as it reads at address, frame heights, where it was measured
+        var clubLengthInPicture: CGFloat?
         if motionHeads, let swing = clubSwing, let golferHeight {
             let reach = ClubTrailPostProcessor.Reach(golferHeight: golferHeight, aspect: CGFloat(videoAspectRatio))
             func sureWrists(_ index: Int, _ pose: FrameKeypoints?) -> [CGPoint] {
@@ -1765,9 +1770,11 @@ public final class SwingAnalysisPipeline: Sendable {
                     )
                 }
                 let lengthInFrameHeights = clubLength * golferHeight
+                clubLengthInPicture = lengthInFrameHeights
                 let motion = try await MotionHeadStage().run(
                     source: source, frames: stageFrames, swing: swing, clubLength: lengthInFrameHeights,
                     longestReach: longestReach.map { $0 * golferHeight },
+                    before: motionBefore,
                     frameRate: frameRate, displayOrientation: displayOrientation
                 )
                 motionSummary = motion.summary
@@ -1860,6 +1867,48 @@ public final class SwingAnalysisPipeline: Sendable {
         // A rough find the motion stage could not turn into a swing is not a swing
         if roughSwing { clubSwing = nil }
 
+        /// Takes the heads of these frames out of the path's measurements; the frames can be filled
+        func dropHeads(_ dropped: Set<Int>) {
+            observations.removeAll { dropped.contains($0.frameIndex) }
+            headsDroppedByMotion.formUnion(dropped)
+            for index in dropped.sorted() {
+                guard let data = frameMap[index] else { continue }
+                let wrists = hands(index, data.pose)
+                let pivot = PhysicsConstraintFilter.derivePivot(
+                    gripCenter: nil,
+                    leftWrist: wrists.left,
+                    leftWristConfidence: wrists.leftConfidence,
+                    rightWrist: wrists.right,
+                    rightWristConfidence: wrists.rightConfidence,
+                    minWristConfidence: PhysicsConstraintFilter.Configuration.default.minWristConfidence,
+                    fallback: nil
+                )
+                targets.append(ClubTrailPostProcessor.Target(frameIndex: index, timestamp: data.timestamp, pivot: pivot))
+            }
+            targets.sort { $0.frameIndex < $1.frameIndex }
+        }
+
+        // Stretches the path is joined across however long they are
+        var joinedStretches: [ClosedRange<TimeInterval>] = []
+        // From behind, halfway back: unsure heads far off the club's way across the golfer are on
+        // something behind him (`HeadAcrossTheBody`; 25 Dec 2026: the clubhouse, on three 7-irons)
+        if isDTL, let swing = clubSwing, let golferHeight, let clubLengthInPicture {
+            let posed = sortedIndices.filter { frameMap[$0]?.pose != nil }
+            let across = HeadAcrossTheBody.notTheClub(
+                observations, backswing: swing.takeaway.time ... max(swing.takeaway.time, swing.top.time),
+                leastConfidence: adaptiveConfig.clubHeadConfidenceThreshold,
+                clubLength: clubLengthInPicture, aspect: CGFloat(videoAspectRatio)
+            ) { index in
+                guard let nearest = posed.min(by: { abs($0 - index) < abs($1 - index) }), abs(nearest - index) <= 2 else { return [] }
+                return Self.limbs(of: frameMap[nearest]?.pose, golferHeight: golferHeight, aspect: CGFloat(videoAspectRatio))
+            }
+            if !across.frames.isEmpty {
+                dropHeads(across.frames)
+                joinedStretches = across.stretches
+                FGLog.pipeline.info("🏌️ Across the body: \(across.frames.count) unsure heads off the club's way dropped")
+            }
+        }
+
         // Near the top, a head on the golfer's trunk is not the club unless the detector is sure
         // of it (`BodyAtTheTop`; 2 Dec 2026: the shoulders turning taken for the head, and the path
         // dipped onto the golfer's back). Its frame keeps no head, as one the motion stage dropped.
@@ -1872,23 +1921,7 @@ public final class SwingAnalysisPipeline: Sendable {
             }
             let onTheBody = BodyAtTheTop.notTheClub(observations, top: swing.top.time, trunk: trunk)
             if !onTheBody.isEmpty {
-                observations.removeAll { onTheBody.contains($0.frameIndex) }
-                headsDroppedByMotion.formUnion(onTheBody)
-                for index in onTheBody.sorted() {
-                    guard let data = frameMap[index] else { continue }
-                    let wrists = hands(index, data.pose)
-                    let pivot = PhysicsConstraintFilter.derivePivot(
-                        gripCenter: nil,
-                        leftWrist: wrists.left,
-                        leftWristConfidence: wrists.leftConfidence,
-                        rightWrist: wrists.right,
-                        rightWristConfidence: wrists.rightConfidence,
-                        minWristConfidence: PhysicsConstraintFilter.Configuration.default.minWristConfidence,
-                        fallback: nil
-                    )
-                    targets.append(ClubTrailPostProcessor.Target(frameIndex: index, timestamp: data.timestamp, pivot: pivot))
-                }
-                targets.sort { $0.frameIndex < $1.frameIndex }
+                dropHeads(onTheBody)
                 clubSwing = findSwing(in: observations) ?? clubSwing
                 FGLog.pipeline.info("🏌️ Body at the top: \(onTheBody.count) heads on the golfer's trunk dropped")
             }
@@ -1976,6 +2009,7 @@ public final class SwingAnalysisPipeline: Sendable {
         }
         clubTrailInputs.handsPath = handsPath
         clubTrailInputs.strikeSound = strikeSummary
+        clubTrailInputs.joinedStretches = joinedStretches.isEmpty ? nil : joinedStretches
         if !otherProposals.isEmpty {
             clubTrailInputs.proposalFrames = otherProposals.keys.sorted().compactMap { index -> ClubProposalFrame? in
                 guard let raw = rawClubObservations[index], let others = otherProposals[index] else { return nil }
@@ -2001,7 +2035,7 @@ public final class SwingAnalysisPipeline: Sendable {
                 "🎯 Proposals: more than one club on \(otherProposals.count) frames; another than the most confident is the club on \(proposalsTaken.count)"
             )
         }
-        let trail = postProcessor.process(observations, targets: targets, frameRate: frameRate)
+        let trail = postProcessor.process(observations, targets: targets, frameRate: frameRate, joining: joinedStretches)
 
         // Write back: real confidence and source; same-frame grip/shaft only; rejected heads removed.
         var trailFrames = Set<Int>()
@@ -2078,170 +2112,16 @@ public final class SwingAnalysisPipeline: Sendable {
         }
 
         let phaseRefinementStart = CFAbsoluteTimeGetCurrent()
-        // COORDINATE SPACE: Phase refinement reads pose keypoints (display-space) for TCN features.
-        // 1. Phase Sequence Refinement
-        // TCN path: if temporal phase service available, use it for all phase classification
-        // CNN path: existing CNN + heuristic correction code (fallback)
-        var finalPhases: [SwingPhaseDetection]
-
-        // A swing found from the club gives every frame its phase further down (`phasesFromSwing`),
-        // replacing whatever the phase models said, so with one the TCN and the CNN clean-up are not
-        // run (18 Nov 2026, stage 8 of Docs/LONG_TERM_PLAN_2026-11-18.md). Until then they ran and
-        // were thrown away, and their "unreliable" warnings were reported for swings that had none.
-        let phasesFromClub = clubSwing != nil
-
-        if phasesFromClub {
-            FGLog.pipeline.info("Phase models not run: the phases come from the swing found from the club")
-            finalPhases = []
-        } else {
-            finalPhases = []
-        }
-
-        // CNN fallback path: only runs if TCN not available or TCN failed, and no swing was found
-        if !phasesFromClub, finalPhases.isEmpty {
-            var currentPhases = sortedIndices.compactMap { frameMap[$0]?.phase }
-
-            // Log phase detection summary
-            var phaseCounts = Dictionary(grouping: currentPhases, by: { $0.phase })
-                .mapValues { $0.count }
-            let cnnSummary = phaseCounts.sorted(by: { $0.key.rawValue < $1.key.rawValue })
-                .map { "\($0.key.displayName):\($0.value)" }.joined(separator: " ")
-            FGLog.pipeline.debug("Phase Detection (CNN): \(currentPhases.count) — \(cnnSummary)")
-
-            // Check if CNN failed to detect meaningful phases
-            // Fallback triggers when:
-            // 1. >60% are Background/Address and no meaningful phases detected
-            // 2. Any single phase dominates >50% of frames (model stuck on one prediction)
-            // 3. Expected phase variety missing (no Top detected in a full swing)
-            let backgroundCount = phaseCounts[.background] ?? 0
-            let addressCount = phaseCounts[.address] ?? 0
-            let topCount = phaseCounts[.top] ?? 0
-            let impactCount = phaseCounts[.impact] ?? 0
-            let totalCount = currentPhases.count
-
-            let meaninglessPhaseRatio = Float(backgroundCount + addressCount) / Float(max(1, totalCount))
-
-            // Detect single-phase dominance (e.g., model predicts "Impact" for 80% of frames)
-            let maxSinglePhaseCount = phaseCounts.values.max() ?? 0
-            let singlePhaseDominance = Float(maxSinglePhaseCount) / Float(max(1, totalCount))
-            let dominantPhase = phaseCounts.max(by: { $0.value < $1.value })?.key
-
-            // A valid swing should have at least 4 distinct phases with reasonable distribution
-            let distinctPhaseCount = phaseCounts.count(where: { $0.key != .background && $0.value >= 2 })
-
-            // A valid full swing needs both top AND impact — just one isn't enough
-            let hasBothKeyPhases = topCount > 0 && impactCount > 0
-
-            let cnnLooksUnreliable = (meaninglessPhaseRatio > 0.5 && !hasBothKeyPhases)
-                ||
-                (singlePhaseDominance > 0.4 && totalCount > 10 &&
-                    !hasBothKeyPhases) // One phase > 40% but only if missing key phases
-                || (distinctPhaseCount < 4 && totalCount > 20) // Valid swing needs 4+ distinct phases
-
-            // Pose-only path: no phase model produced anything (models absent or every call failed).
-            // Without this, a pipeline with no phase models emits no phases at all.
-            let noPhaseModelOutput = totalCount == 0
-
-            if (cnnLooksUnreliable && totalCount > 10) || noPhaseModelOutput {
-                if noPhaseModelOutput {
-                    FGLog.pipeline.warning("⚠️ No phase model output — estimating phases from pose only")
-                    warnings.append(PipelineWarning(
-                        code: "PHASES_FROM_POSE_ONLY",
-                        message: "No phase model output; phases estimated from body pose",
-                        stage: "phase_refinement"
-                    ))
-                } else if singlePhaseDominance > 0.4 {
-                    FGLog.pipeline
-                        .warning(
-                            "⚠️ CNN phase detection unreliable (\(dominantPhase?.displayName ?? "?") dominates \(Int(singlePhaseDominance * 100))% of frames). Using pose-based fallback..."
-                        )
-                } else {
-                    FGLog.pipeline
-                        .warning(
-                            "⚠️ CNN phase detection poor (\(Int(meaninglessPhaseRatio * 100))% Background/Address, \(distinctPhaseCount) distinct phases). Using pose-based fallback..."
-                        )
-                }
-                warnings.append(PipelineWarning(
-                    code: "CNN_OUTPUT_UNRELIABLE",
-                    message: "CNN phase output unreliable — using pose-based fallback",
-                    stage: "phase_refinement"
-                ))
-
-                // Get all poses for pose-based estimation
-                let allPoses = sortedIndices.compactMap { frameMap[$0]?.pose }
-
-                if allPoses.count >= 10 {
-                    let poseEstimator = PoseBasedPhaseEstimator()
-                    let poseEstimates = poseEstimator.estimateSequence(from: allPoses, smoothingWindow: 7)
-
-                    // Convert estimates to SwingPhaseDetection
-                    var poseBasedPhases: [SwingPhaseDetection] = []
-                    for (pose, estimate) in zip(allPoses, poseEstimates) {
-                        let detection = SwingPhaseDetection(
-                            frameIndex: pose.frameIndex,
-                            timestamp: pose.timestamp,
-                            phase: estimate.phase,
-                            confidence: estimate.confidence * 0.85, // Slightly reduce confidence
-                            boundingBox: nil,
-                            allConfidences: [estimate.phase: estimate.confidence]
-                        )
-                        poseBasedPhases.append(detection)
-                    }
-
-                    // Replace CNN phases with pose-based phases
-                    currentPhases = poseBasedPhases
-
-                    // Log pose-based phase summary
-                    phaseCounts = Dictionary(grouping: currentPhases, by: { $0.phase })
-                        .mapValues { $0.count }
-                    let poseFallbackSummary = phaseCounts.sorted(by: { $0.key.rawValue < $1.key.rawValue })
-                        .map { "\($0.key.displayName):\($0.value)" }.joined(separator: " ")
-                    FGLog.pipeline.debug("Phase Detection (Pose-Based Fallback): \(currentPhases.count) — \(poseFallbackSummary)")
-
-                    // Update frameMap with pose-based phases
-                    for detection in currentPhases {
-                        if let original = frameMap[detection.frameIndex] {
-                            var updated = original
-                            updated.phase = detection
-                            frameMap[detection.frameIndex] = updated
-                        }
-                    }
-                }
-            }
-
-            // Start with refined detections
-            finalPhases = phaseService?.refineSequence(
-                detections: currentPhases,
-                options: .default
-            ).detections ?? currentPhases
-
-            // Update frameMap with refined phases
-            for detection in finalPhases {
-                if let original = frameMap[detection.frameIndex] {
-                    var updated = original
-                    updated.phase = detection
-                    frameMap[detection.frameIndex] = updated
-                }
-            }
-        } // end CNN fallback path
-
-        // ============================================================================
-        // Swing boundary detection + Club-head trajectory phase correction
-        // ============================================================================
-
-        // Extract club head positions for boundary detection.
-        let clubPositions: [(frameIndex: Int, position: CGPoint)] = sortedIndices.compactMap { idx in
-            guard let club = frameMap[idx]?.club,
-                  let head = club.clubHead else { return nil }
-            let pos = CGPoint(x: head.boundingBox.midX, y: head.boundingBox.midY)
-            // Reject positions at the frame edges: clamped keypoints, not real club heads
-            guard pos.x > 0.02, pos.x < 0.98, pos.y > 0.02, pos.y < 0.98 else {
-                return nil
-            }
-            return (idx, pos)
-        }
-
-        FGLog.pipeline.info("🏌️ Club-head correction: \(clubPositions.count) frames with club head detections")
+        // 1. Phases: only from the swing found from the club (`phasesFromSwing`), which decides every
+        // frame's phase. With no swing found, no frame has a phase.
+        //
+        // Until 6 Dec 2026, with no swing found, phases were guessed from the body pose
+        // (`PoseBasedPhaseEstimator`, since the phase models were removed on 23 Nov) and moved about
+        // by the club's path (`SwingBoundaryDetector`). The guesses were stored with the swing, chose
+        // the body measurements' address, top and impact frames, and were removed again whenever
+        // the app read the analysis (`withoutGuessedPhases`). On a hand-held camera test of an empty
+        // room (17 Nov, 16:42) they gave 15 labels: TestResults/swing3-no-swing-2026-12/README.md.
+        var finalPhases: [SwingPhaseDetection] = []
 
         if let clubSwing {
             // The swing found from the club (`SwingFinder`, impact from the strike sound when the
@@ -2252,9 +2132,7 @@ public final class SwingAnalysisPipeline: Sendable {
             // in the order Address → Finish → Address → … → Impact → Finish → Impact.
             // Every frame in the map gets a phase, including frames the phase models never saw
             // (they kept their Pass 1 label: "Mid Backswing" after the finish on 15 Nov's clip)
-            let labelled = Dictionary(finalPhases.map { ($0.frameIndex, $0) }, uniquingKeysWith: { first, _ in first })
             let everyFrame: [SwingPhaseDetection] = frameMap.keys.sorted().compactMap { index in
-                if let detection = labelled[index] { return detection }
                 guard let frame = frameMap[index] else { return nil }
                 return SwingPhaseDetection(frameIndex: index, timestamp: frame.timestamp, phase: .background,
                                            confidence: 0, boundingBox: nil, allConfidences: [:])
@@ -2270,205 +2148,12 @@ public final class SwingAnalysisPipeline: Sendable {
             FGLog.pipeline.info(
                 "🏌️ Phases from the found swing: takeaway f\(clubSwing.takeaway.frameIndex, privacy: .public), top f\(clubSwing.top.frameIndex, privacy: .public), impact f\(clubSwing.impact.frameIndex, privacy: .public)"
             )
-        } else if clubPositions.count >= 20 {
-            // No swing found from the club: the older boundary correction of the model labels.
-            // Detect swing boundaries directly from club head trajectory.
-            // The club head positions ARE the swing — no pose velocity heuristics needed.
-            let boundaries = SwingBoundaryDetector.detect(
-                positions: clubPositions,
-                isDTL: isDTL,
-                frameRate: frameRate
-            )
-
-            if let boundaries {
-                let topFrame = boundaries.topFrame
-                let takeawayFrame: Int? = boundaries.takeawayFrame
-                let impactFrame: Int? = boundaries.impactFrame
-                let addressRegionEnd: Int? = boundaries.takeawayFrame
-
-                FGLog.pipeline.info(
-                    "🏌️ Swing boundaries (club trajectory): takeaway=\(boundaries.takeawayFrame), top=\(boundaries.topFrame), impact=\(boundaries.impactFrame), isDTL=\(isDTL)"
-                )
-
-                // Phase override: use boundaries to correct CNN/TCN phase labels.
-                // DTL: always override (CNN/TCN trained on face-on, wrong for DTL).
-                // Face-on: only override low-confidence predictions.
-                let geometryOverrideThreshold: Float = isDTL ? 1.01 : 0.70
-
-                // Compute temporal windows for top and impact phases.
-                // With frame skip, indices step by >1, so use time-based windows.
-                let topWindowSec = 0.05 // ±50ms around top (typically 3-5 frames)
-                let impactWindowSec = 0.05 // ±50ms around impact
-                let followThroughDurationSec = 0.5 // 500ms of follow-through after impact
-
-                var correctedPhases: [SwingPhaseDetection] = []
-                var geometryCorrectionCount = 0
-                var geometrySkippedHighConf = 0
-
-                // Pre-compute time references ONCE (avoid O(n²) lookups inside loop)
-                let topTimeSec = finalPhases.first(where: { $0.frameIndex == topFrame })?.timestamp ?? Double(topFrame) / Double(frameRate)
-                let impactTimeSec: Double? = impactFrame.flatMap { imp in
-                    finalPhases.first(where: { $0.frameIndex == imp })?.timestamp ?? Double(imp) / Double(frameRate)
-                }
-                let addrEndTime = finalPhases.first(where: { $0.frameIndex == (addressRegionEnd ?? 0) })?.timestamp ?? 0
-
-                if isDTL {
-                    FGLog.pipeline.info("🏌️ DTL mode: club trajectory overrides all CNN/TCN phases")
-                }
-                for phaseDetection in finalPhases {
-                    let fi = phaseDetection.frameIndex
-                    var corrected = phaseDetection
-                    let canOverride = phaseDetection.confidence < geometryOverrideThreshold
-                    let timeSec = phaseDetection.timestamp
-
-                    // Address region: frames before actual takeaway (significant club movement)
-                    // Force address phase for frames before takeaway when model confidence is low.
-                    // This handles long pre-shot routines where pose-based fallback incorrectly says "Toe Up"
-                    if let addrEnd = addressRegionEnd, fi < addrEnd, canOverride {
-                        corrected = SwingPhaseDetection(
-                            frameIndex: fi,
-                            timestamp: phaseDetection.timestamp,
-                            phase: .address,
-                            confidence: 0.6,
-                            boundingBox: phaseDetection.boundingBox,
-                            allConfidences: phaseDetection.allConfidences
-                        )
-                        geometryCorrectionCount += 1
-                    } else if let addrEnd = addressRegionEnd, fi < addrEnd, !canOverride {
-                        geometrySkippedHighConf += 1
-                    }
-
-                    // Backswing: frames between address end and top window start
-                    let isBeforeTopWindow = timeSec < (topTimeSec - topWindowSec)
-                    let isAfterAddress = addressRegionEnd.map { fi >= $0 } ?? (topFrame - fi < 50)
-
-                    if isBeforeTopWindow, isAfterAddress, canOverride {
-                        // Split backswing into toeUp (early) and midBackswing (late)
-                        let backswingMidTime = addrEndTime + (topTimeSec - addrEndTime) * 0.6
-                        let newPhase: SwingPhase = timeSec < backswingMidTime ? .toeUp : .midBackswing
-
-                        corrected = SwingPhaseDetection(
-                            frameIndex: fi,
-                            timestamp: phaseDetection.timestamp,
-                            phase: newPhase,
-                            confidence: 0.6,
-                            boundingBox: phaseDetection.boundingBox,
-                            allConfidences: phaseDetection.allConfidences
-                        )
-                        geometryCorrectionCount += 1
-                    } else if isBeforeTopWindow, isAfterAddress, !canOverride {
-                        geometrySkippedHighConf += 1
-                    }
-
-                    // Top: temporal window around the peak frame (±topWindowSec)
-                    let isInTopWindow = abs(timeSec - topTimeSec) <= topWindowSec
-                    if isInTopWindow, canOverride {
-                        corrected = SwingPhaseDetection(
-                            frameIndex: fi,
-                            timestamp: phaseDetection.timestamp,
-                            phase: .top,
-                            confidence: 0.7,
-                            boundingBox: phaseDetection.boundingBox,
-                            allConfidences: phaseDetection.allConfidences
-                        )
-                        geometryCorrectionCount += 1
-                    }
-
-                    // Downswing: frames between top window end and impact window start
-                    if let impTimeSec = impactTimeSec {
-                        let isAfterTopWindow = timeSec > (topTimeSec + topWindowSec)
-                        let isBeforeImpactWindow = timeSec < (impTimeSec - impactWindowSec)
-                        if isAfterTopWindow, isBeforeImpactWindow, canOverride {
-                            corrected = SwingPhaseDetection(
-                                frameIndex: fi,
-                                timestamp: phaseDetection.timestamp,
-                                phase: .midDownswing,
-                                confidence: 0.6,
-                                boundingBox: phaseDetection.boundingBox,
-                                allConfidences: phaseDetection.allConfidences
-                            )
-                            geometryCorrectionCount += 1
-                        } else if isAfterTopWindow, isBeforeImpactWindow, !canOverride {
-                            geometrySkippedHighConf += 1
-                        }
-                    } else {
-                        // No impact frame — use time-based heuristic from top
-                        let timeAfterTop = timeSec - topTimeSec
-                        if timeAfterTop > topWindowSec, timeAfterTop < 0.5, canOverride {
-                            corrected = SwingPhaseDetection(
-                                frameIndex: fi,
-                                timestamp: phaseDetection.timestamp,
-                                phase: .midDownswing,
-                                confidence: 0.6,
-                                boundingBox: phaseDetection.boundingBox,
-                                allConfidences: phaseDetection.allConfidences
-                            )
-                            geometryCorrectionCount += 1
-                        }
-                    }
-
-                    // Impact: temporal window around impact frame (±impactWindowSec)
-                    if let impTimeSec = impactTimeSec {
-                        let isInImpactWindow = abs(timeSec - impTimeSec) <= impactWindowSec
-                        if isInImpactWindow, canOverride {
-                            corrected = SwingPhaseDetection(
-                                frameIndex: fi,
-                                timestamp: phaseDetection.timestamp,
-                                phase: .impact,
-                                confidence: 0.7,
-                                boundingBox: phaseDetection.boundingBox,
-                                allConfidences: phaseDetection.allConfidences
-                            )
-                            geometryCorrectionCount += 1
-                        }
-                    }
-
-                    // Post-impact: followThrough and finish
-                    // CNN/TCN trained on face-on give confidently wrong phases after impact for DTL.
-                    // Use time-based heuristic from impact.
-                    if let impTimeSec = impactTimeSec, timeSec > (impTimeSec + impactWindowSec), canOverride,
-                       isDTL {
-                        let timeAfterImpact = timeSec - impTimeSec
-                        let postImpactPhase: SwingPhase = timeAfterImpact <= followThroughDurationSec
-                            ? .followThrough
-                            : .finish
-                        corrected = SwingPhaseDetection(
-                            frameIndex: fi,
-                            timestamp: phaseDetection.timestamp,
-                            phase: postImpactPhase,
-                            confidence: 0.5,
-                            boundingBox: phaseDetection.boundingBox,
-                            allConfidences: phaseDetection.allConfidences
-                        )
-                        geometryCorrectionCount += 1
-                    }
-
-                    correctedPhases.append(corrected)
-                }
-
-                finalPhases = correctedPhases
-
-                // Update frameMap with club-corrected phases
-                for detection in finalPhases {
-                    if let original = frameMap[detection.frameIndex] {
-                        var updated = original
-                        updated.phase = detection
-                        frameMap[detection.frameIndex] = updated
-                    }
-                }
-
-                FGLog.pipeline
-                    .info(
-                        "🏌️ Club trajectory correction applied: takeaway=\(takeawayFrame.map { String($0) } ?? "?"), top=\(topFrame), impact=\(impactFrame.map { String($0) } ?? "?")\(true /* SwingBoundaryDetector uses euclidean distance */ ? "(Y-based)" : ""), corrected=\(geometryCorrectionCount), skipped(high-conf)=\(geometrySkippedHighConf)"
-                    )
-            } else {
-                FGLog.pipeline.warning("⚠️ SwingBoundaryDetector: no swing detected (insufficient displacement from address)")
-            }
         } else {
-            FGLog.pipeline
-                .warning(
-                    "⚠️ Club-head correction skipped: only \(clubPositions.count) frames with club heads (need 20+)"
-                )
+            // No swing found: no phases, including any a phase service gave in Pass 1
+            for index in frameMap.keys {
+                frameMap[index]?.phase = nil
+            }
+            FGLog.pipeline.info("No swing found from the club: no phases")
         }
 
         // Log final phase distribution
@@ -2766,25 +2451,8 @@ public final class SwingAnalysisPipeline: Sendable {
         return dest
     }
 
-    // MARK: - Pose-Based Swing Boundary Detection (REMOVED)
-    // Replaced by SwingBoundaryDetector which uses club head positions directly.
-    // The pose-based approach failed for DTL (2D wrist velocity is compressed in depth axis)
-    // and actively produced wrong results (e.g., picking finish settling at frame 516-528
-    // instead of the actual swing at frames 155-220).
+    // MARK: - Phases
 
-    // MARK: - Refinement Helpers
-
-    // detectSwingFromPose body removed (was 230 lines of pose velocity heuristics).
-    // Replaced by SwingBoundaryDetector.detect() — 100 lines, club positions only.
-
-    // MARK: - Refinement Helpers
-
-    // Impact refinement, swing plane deviation, and club head Y helpers
-    // have been moved to PipelineStagePostImpact.
-
-    /// Strips the club head component from a frame's club detection, keeping grip/shaft.
-    /// Returns `true` if a club head was present and removed.
-    @discardableResult
     /// Phases for every processed frame from the found swing, in swing order:
     /// address → toe up → mid backswing → top → mid downswing → impact → follow through → finish.
     ///
@@ -2899,6 +2567,9 @@ public final class SwingAnalysisPipeline: Sendable {
         return settled
     }
 
+    /// Strips the club head component from a frame's club detection, keeping grip/shaft.
+    /// Returns `true` if a club head was present and removed.
+    @discardableResult
     private static func removeClubHead(fromFrame frameIndex: Int, in frameMap: inout [Int: FrameData]) -> Bool {
         guard let original = frameMap[frameIndex], let club = original.club else { return false }
         let filteredComponents = club.components.filter { $0.type != .clubHead }

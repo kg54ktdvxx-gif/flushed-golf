@@ -357,6 +357,16 @@ final class DrawnPathAuditTests: XCTestCase {
             fps: fps, aspect: aspect, isLeftHanded: leftHanded, leaving: leaving
         ) else { return lines.joined(separator: "\n") }
         lines += SwingCoaching.facts(observed).map { "  measured: \($0)" }
+        // What each check from behind had to go on: seen+filled in (8 Dec 2026)
+        func count(_ count: SwingObservations.SeenCount?) -> String { count.map { "\($0.seen)+\($0.filled)" } ?? "-" }
+        let counted = observed.counted
+        let between = frames.count { $0.timestamp >= swing.top.time && $0.timestamp <= swing.impact.time }
+        lines.append(
+            "  counted: view \(result.cameraView?.rawValue ?? "-") fps \(Int(fps.rounded())) frames \(between) down \(count(counted.down)) "
+                + "trackBack \(count(counted.trackBack)) trackDown \(count(counted.trackDown)) plane \(count(counted.plane)) "
+                + "outOfSight \(counted.planeOutOfSight.map { $0 ? "yes" : "no" } ?? "-") "
+                + "track \(observed.pathMissing?.rawValue ?? "made") planeCheck \(observed.planeMissing?.rawValue ?? "made")"
+        )
         lines += [SwingCoaching.tempoNote(observed), SwingCoaching.missingNote(observed), SwingCoaching.edgeNote(observed)]
             .compactMap(\.self).map { "  note: \($0)" }
         let written = SwingCoaching.written(for: observed)
@@ -585,6 +595,43 @@ final class SwingOnlyTimelineTests: XCTestCase {
 /// The camera screen's framing check (`FramingCheck`): judged from where the golfer's head and
 /// feet are in the picture
 final class FramingCheckTests: XCTestCase {
+    /// Before a session the framing is said aloud (25 Dec 2026): once it has held for two seconds,
+    /// each answer once, and again only after the golfer has been out of the picture
+    func testTheFramingIsSaidOnceItHolds() {
+        var teller = FramingTeller()
+        func said(_ checks: [FramingCheck]) -> [FramingCheck] { checks.compactMap { teller.look($0) } }
+        func hold(_ check: FramingCheck, _ looks: Int = 20) -> [FramingCheck] { Array(repeating: check, count: looks) }
+
+        XCTAssertEqual(said(hold(.noGolfer)), [], "nobody there: nothing to say")
+        XCTAssertEqual(said([.tooFar, .tooFar, .tooFar, .tooClose, .tooClose, .tooClose]), [], "walking in: nothing holds")
+        XCTAssertEqual(said(hold(.tooClose)), [.tooClose], "once, however long they stand there")
+        // A look that finds nobody neither helps nor breaks it
+        XCTAssertEqual(said([.good, .noGolfer, .good, .noGolfer, .good, .good]), [.good])
+        // At the edge between two answers it does not go on and on
+        XCTAssertEqual(said(hold(.tooClose) + hold(.good) + hold(.tooClose)), [])
+        // The phone is moved: they are out of the picture, then stand to it again
+        XCTAssertEqual(said(hold(.noGolfer, FramingTeller.gone) + hold(.tooClose)), [.tooClose], "the new place is judged aloud too")
+
+        XCTAssertNil(FramingCheck.noGolfer.spoken)
+        XCTAssertNil(FramingCheck.tooFar.spoken, "a body that small is most likely somebody else: the chip only")
+        for check in [FramingCheck.cutOff, .tooClose, .good] {
+            let words = check.spoken?.split(separator: " ").count ?? 99
+            XCTAssertLessThanOrEqual(words, 11, "one short line")
+        }
+    }
+
+    /// Why no swing was found never says to film closer: the phone may already be too close, and
+    /// nothing here can tell
+    @MainActor
+    func testNoSwingFoundNeverSaysToFilmCloser() {
+        let misses: [SwingFinder.Miss?] = [.clubNotFollowed, .noFastMotion, .noAddress, .noBackswing, .noImpact, .tooQuick, nil]
+        for miss in misses {
+            let words = AnalysisCacheManager.notice(swing: nil, miss: miss, error: nil) ?? ""
+            XCTAssertFalse(words.isEmpty)
+            XCTAssertFalse(words.lowercased().contains("closer"), words)
+        }
+    }
+
     func testGolferAThirdOfThePictureFromBehindIsGood() {
         XCTAssertEqual(FramingCheck.judge(head: 0.40, feet: 0.75, faceOn: false), .good)
         XCTAssertTrue(FramingCheck.good.isOK)

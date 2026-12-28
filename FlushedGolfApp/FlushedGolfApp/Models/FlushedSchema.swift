@@ -66,6 +66,31 @@ extension ModelContainer {
     }
 }
 
+// MARK: - LibraryInDeviceBackup
+
+/// The library and the iPhone's own backup (iCloud Backup, or a backup to a computer): the store
+/// and the swings' videos are in it unless a file or its folder is marked as left out. Settings
+/// tells the golfer so, and `LibraryInDeviceBackupTests` keeps it true (audit A9; 8 Dec 2026).
+enum LibraryInDeviceBackup {
+    /// Under Settings › Swings
+    static let note = "Your swings are part of this iPhone's own backup when iCloud Backup, or a backup to a computer, is switched on. Deleting the app removes them from this iPhone."
+
+    /// Where the library is: the store's folder in the app group, the store, and the videos' folder
+    static func places(fileManager: FileManager = .default) -> [URL] {
+        var places = fileManager.urls(for: .documentDirectory, in: .userDomainMask)
+        if let group = fileManager.containerURL(forSecurityApplicationGroupIdentifier: ModelContainer.appGroup) {
+            let support = group.appendingPathComponent("Library/Application Support", isDirectory: true)
+            places += [support, support.appendingPathComponent("default.store")]
+        }
+        return places
+    }
+
+    /// Those of `urls` that exist and are marked as left out of the iPhone's backup
+    static func leftOut(of urls: [URL]) -> [URL] {
+        urls.filter { (try? $0.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup) == true }
+    }
+}
+
 // MARK: - FlushedMigrationPlan
 
 nonisolated enum FlushedMigrationPlan: SchemaMigrationPlan {

@@ -73,7 +73,9 @@ public struct SwingScorecard: Sendable {
             ),
             handedness: inputs.handedness
         )
-        let trail = processor.process(inputs.observations, targets: inputs.targets, frameRate: inputs.frameRate)
+        let trail = processor.process(
+            inputs.observations, targets: inputs.targets, frameRate: inputs.frameRate, joining: inputs.joinedStretches ?? []
+        )
 
         let start = swing.takeaway.time
         let end = swing.impact.time + tail

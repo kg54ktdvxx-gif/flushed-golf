@@ -104,10 +104,50 @@ public struct LiveSwingWatcher: Sendable {
         public var leadIn: TimeInterval = 1.2
         /// The file ends this long after the downswing was seen (about impact), seconds
         public var tail: TimeInterval = 1.6
+        /// Hands above this, soon after address, may be the start of a swing: look often from here
+        /// (`wantsCloseLooks`). Lower than `low`: with 0.3 one of the 51 swings of 20 Nov 2026 was
+        /// missed at fifteen looks a second in between.
+        public var closeLooksAbove: CGFloat = 0.1
+        /// Over the ball (`isOverTheBall`): the hands at most this much higher than at the last
+        /// swing's address, in the length of the golfer's trunk there. On 20 Nov 2026, 46 waits
+        /// between swings: about 0 to 0.1 once settled to the ball, 0.2 to 0.6 raking over the next.
+        public var handsAboveLastAddress: CGFloat = 0.15
+        /// Or the trunk, hips to shoulders in the picture, at most this much longer than there: the
+        /// golfer is bent over again. Where a wrist is put in the wrong place the hands can mislead.
+        public var trunkOverLastAddress: CGFloat = 0.05
+        /// Or the hands this low whatever the last address was: a driver after an iron is held higher
+        /// (from behind, the two wrists' middle: −0.17 and −0.43 on 17 Nov 2026, −0.07 to −0.15 and
+        /// −0.21 to −0.35 on 8 Dec). Higher than this and the tempo goes unsaid more often.
+        public var handsAtAnyAddress: CGFloat = -0.08
         /// Width over height of the picture the points are measured in (an upright phone)
         public var aspect: CGFloat = 9.0 / 16.0
 
         public init() {}
+
+        /// The camera's. With few looks at address the end of address is noticed about 0.2 s later
+        /// (`LookRate`), so the file starts that much sooner: what is filmed before the takeaway
+        /// stays as it was at sixty looks a second (at least 0.8 s on the 18 range swings).
+        public static var camera: Configuration {
+            var configuration = Configuration()
+            configuration.leadIn += 0.2
+            return configuration
+        }
+    }
+
+    /// How often the camera looks for the body while it waits for a swing, looks a second. Until
+    /// 25 Dec 2026 it was sixty throughout, one of the things that warm the phone. Measured on the
+    /// saved body tracks (53 recordings, 99 swings, 22 minutes of range session: the session log of
+    /// that day; `LiveSwingReplayTests` keeps 23 of them, 69 swings): no swing is missed at these,
+    /// also with each look up to twice as late as asked, and the range session takes a third of the
+    /// looks. A steady 20 or 30 missed swings when looks came late.
+    public enum LookRate {
+        /// A swing may be under way (`wantsCloseLooks`)
+        public static let close: Double = 60
+        /// Otherwise
+        public static let waiting: Double = 15
+        /// Otherwise, on a warm phone in Eco Mode. At ten, with looks coming late, 28 of 70,500
+        /// plays missed a swing; at twelve and fifteen none did.
+        public static let waitingWarm: Double = 12
     }
 
     public enum Event: Sendable, Equatable {
@@ -132,10 +172,14 @@ public struct LiveSwingWatcher: Sendable {
     public let configuration: Configuration
     private var phase = Phase.watching
 
-    /// Recent sizes of the body (hips to shoulders), for a steady scale
-    private var bodySizes: [CGFloat] = []
+    /// The last second's sizes of the body (hips to shoulders), for a steady scale; at least ten,
+    /// so one odd look after a gap does not set it. By age, not a count of looks: sixty looks are
+    /// four seconds at fifteen a second, and a golfer who walked in and swung at once was still
+    /// measured at the size they had near the phone (found in review, 25 Dec 2026).
+    private var bodySizes: [(time: TimeInterval, size: CGFloat)] = []
     private var bodySize: CGFloat?
-    private var looksTooSmall = 0
+    private var tooSmallSince: TimeInterval?
+    private var lastLook: TimeInterval?
 
     private var lowSince: TimeInterval?
     /// The last moment the hands were at address
@@ -144,6 +188,23 @@ public struct LiveSwingWatcher: Sendable {
     private var looksHigh = 0
     private var previous: (time: TimeInterval, height: CGFloat, across: CGFloat)?
 
+    /// How the golfer stands: how far the lower wrist is above the hips, and hips to shoulders, both
+    /// in the picture's height. The lower wrist, not the middle of the two: at 3 of the 51 addresses
+    /// of 20 Nov 2026 the body check put the other one by the chest.
+    private struct Stance {
+        var hands: CGFloat
+        var trunk: CGFloat
+    }
+
+    /// The last second of looks at address
+    private var addressLooks: [(time: TimeInterval, stance: Stance)] = []
+    /// The address of the swing under way, until its follow-through shows it was one
+    private var stanceOfThisSwing: Stance?
+    /// The address of the last swing made
+    private var lastStance: Stance?
+    /// The last look that measured the golfer found them standing as at their last address
+    private var standsAsAtLastAddress = true
+
     public init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
     }
@@ -151,8 +212,32 @@ public struct LiveSwingWatcher: Sendable {
     /// True from the downswing until the file is finished or thrown away
     public var isRecording: Bool { phase != .watching }
 
-    /// The golfer is standing to the ball: hands low and quiet
+    /// A swing may be under way: the hands have left address, are at the top or are coming down, or
+    /// the follow-through is awaited. The camera looks often only then (25 Dec 2026, to keep the
+    /// phone cooler): walking, waiting, standing at address with the hands below
+    /// `closeLooksAbove` and the tail of a swing need few looks.
+    public var wantsCloseLooks: Bool {
+        switch phase {
+        case .confirming: return true
+        case .recording: return false
+        case .watching:
+            guard let now = lastLook else { return false }
+            if let high = lastHigh, now - high <= configuration.longestDownswing { return true }
+            guard let address = addressUntil, now - address <= configuration.longestBackswing,
+                  let height = lastHandsHeight else { return false }
+            return height > configuration.closeLooksAbove
+        }
+    }
+
+    /// The hands are low and quiet. Every address is this, but so is raking the next ball over or
+    /// standing with the club at rest: about 80% of the time between swings (20 Nov 2026).
     public var isInAddress: Bool { addressStability >= configuration.addressTime }
+
+    /// The golfer has settled over the ball: low and quiet, and standing as they did for their last
+    /// swing. The voice keeps quiet then (`PracticeVoice`). Until 25 Dec 2026 it went by
+    /// `isInAddress`, and on 8 Dec 18 of 31 tempos were never said. Before the first swing there is
+    /// nothing to compare with, and it is the same as `isInAddress`.
+    public var isOverTheBall: Bool { isInAddress && standsAsAtLastAddress }
 
     /// How long the hands have been low and quiet, seconds (as of the last frame)
     public private(set) var addressStability: TimeInterval = 0
@@ -165,6 +250,7 @@ public struct LiveSwingWatcher: Sendable {
     /// A frame was looked at. Pass the pose when one was found, nil when not: time still passes,
     /// so a recording ends on time even if the golfer leaves the picture.
     public mutating func frame(pose: LivePose?, timestamp: TimeInterval) -> Event {
+        lastLook = timestamp
         // Time limits first: they hold whether or not a body is seen
         switch phase {
         case let .confirming(trigger) where timestamp - trigger > configuration.followThroughWindow:
@@ -183,6 +269,7 @@ public struct LiveSwingWatcher: Sendable {
         case let .confirming(trigger):
             if hands.height >= configuration.followThrough, timestamp - trigger >= configuration.followThroughDelay {
                 phase = .recording(trigger: trigger)
+                lastStance = stanceOfThisSwing ?? lastStance
                 return .confirmed
             }
             return .nothing
@@ -196,7 +283,11 @@ public struct LiveSwingWatcher: Sendable {
                 let since = lowSince ?? timestamp
                 lowSince = since
                 addressStability = timestamp - since
-                if addressStability >= configuration.addressTime { addressUntil = timestamp }
+                if addressStability >= configuration.addressTime {
+                    addressUntil = timestamp
+                    addressLooks.append((timestamp, hands.stance))
+                    addressLooks.removeAll { timestamp - $0.time > 1 }
+                }
             } else {
                 lowSince = nil
                 addressStability = 0
@@ -218,6 +309,7 @@ public struct LiveSwingWatcher: Sendable {
                timestamp - high <= configuration.longestDownswing, looksHigh >= configuration.looksAtTheTop {
                 let from = (addressUntil ?? high) - configuration.leadIn
                 phase = .confirming(trigger: timestamp)
+                stanceOfThisSwing = Self.middle(of: addressLooks.map(\.stance))
                 lowSince = nil
                 addressStability = 0
                 addressUntil = nil
@@ -230,7 +322,7 @@ public struct LiveSwingWatcher: Sendable {
     }
 
     /// The hands' height in body lengths above the hips, and how fast they are moving
-    private mutating func measure(_ pose: LivePose?, at timestamp: TimeInterval) -> (height: CGFloat, speed: CGFloat)? {
+    private mutating func measure(_ pose: LivePose?, at timestamp: TimeInterval) -> (height: CGFloat, speed: CGFloat, stance: Stance)? {
         guard let pose else { return nil }
         let size = pose.hipY - pose.shoulderY
         if let known = bodySize, size < 0.5 * known {
@@ -238,19 +330,20 @@ public struct LiveSwingWatcher: Sendable {
             // about. Such looks don't change the golfer's size either, unless they go on so long
             // (three seconds) that the size itself must have been wrong.
             previous = nil
-            looksTooSmall += 1
-            if looksTooSmall > 180, size > 0.01 {
-                bodySizes = [size]
+            let since = tooSmallSince ?? timestamp
+            tooSmallSince = since
+            if timestamp - since > 3, size > 0.01 {
+                bodySizes = [(timestamp, size)]
                 bodySize = size
-                looksTooSmall = 0
+                tooSmallSince = nil
             }
             return nil
         }
-        looksTooSmall = 0
+        tooSmallSince = nil
         guard size > 0.01 else { return nil }
-        bodySizes.append(size)
-        if bodySizes.count > 60 { bodySizes.removeFirst() }
-        let bodySize = bodySizes.sorted()[bodySizes.count / 2]
+        bodySizes.append((timestamp, size))
+        while bodySizes.count > 10, timestamp - bodySizes[0].time > 0.99 { bodySizes.removeFirst() }
+        let bodySize = bodySizes.map(\.size).sorted()[bodySizes.count / 2]
         self.bodySize = bodySize
         let count = CGFloat(pose.wrists.count)
         let height = pose.wrists.reduce(0) { $0 + (pose.hipY - $1.y) } / count / bodySize
@@ -262,10 +355,37 @@ public struct LiveSwingWatcher: Sendable {
         }
         previous = (timestamp, height, across)
         lastHandsHeight = height
-        return (height, speed)
+        let lowest = pose.wrists.map(\.y).max() ?? pose.hipY
+        let stance = Stance(hands: pose.hipY - lowest, trunk: size)
+        standsAsAtLastAddress = isLikeLastAddress(stance)
+        return (height, speed, stance)
     }
 
-    /// Forget the swing in progress and look for the next address. The body's size is kept.
+    private func isLikeLastAddress(_ stance: Stance) -> Bool {
+        guard let last = lastStance, last.trunk > 0 else { return true }
+        let highest = max(last.hands / last.trunk + configuration.handsAboveLastAddress, configuration.handsAtAnyAddress)
+        return stance.hands / last.trunk <= highest
+            || stance.trunk / last.trunk - 1 <= configuration.trunkOverLastAddress
+    }
+
+    /// The middle value of each, so one odd look does not count
+    private static func middle(of stances: [Stance]) -> Stance? {
+        guard !stances.isEmpty else { return nil }
+        return Stance(
+            hands: stances.map(\.hands).sorted()[stances.count / 2],
+            trunk: stances.map(\.trunk).sorted()[stances.count / 2]
+        )
+    }
+
+    /// A session starts: the phone or the golfer may stand elsewhere, so the last address is forgotten
+    public mutating func startSession() {
+        reset()
+        lastStance = nil
+        standsAsAtLastAddress = true
+    }
+
+    /// Forget the swing in progress and look for the next address. The body's size and the last
+    /// swing's address are kept.
     public mutating func reset() {
         phase = .watching
         lowSince = nil
@@ -274,6 +394,8 @@ public struct LiveSwingWatcher: Sendable {
         lastHigh = nil
         looksHigh = 0
         previous = nil
+        addressLooks = []
+        stanceOfThisSwing = nil
     }
 }
 

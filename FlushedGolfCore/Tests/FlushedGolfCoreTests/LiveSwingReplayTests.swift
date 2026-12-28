@@ -17,8 +17,7 @@ import XCTest
 /// The clips are not in git (no real video in the code): without them the test is skipped.
 /// What it measured is written to `TestResults/live-replay/report.jsonl`.
 final class LiveSwingReplayTests: XCTestCase {
-    private static let repository = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private static let repository = KeptOutsideGit.root
     private static let clips = repository.appendingPathComponent("TestVideos/CaptureProbe/2026-11-17/range")
     private static let marks = repository.appendingPathComponent("TestResults/tempo-validation-2026-11-20/results.jsonl")
     private static let reportFolder = repository.appendingPathComponent("TestResults/live-replay")
@@ -78,7 +77,7 @@ final class LiveSwingReplayTests: XCTestCase {
         let recorder = RollingSwingRecorder()
         var watcher = LiveSwingWatcher()
         let poseService = VisionPose2DService(minConfidence: 0.3, maxConcurrency: 1)
-        // About 60 looks a second, as the camera does
+        // About 60 looks a second, so the saved track can be thinned to any rate the camera uses
         let stride = max(1, Int((frameRate / 60).rounded()))
         var outcome = Outcome()
         var index = 0
@@ -175,6 +174,138 @@ final class LiveSwingReplayTests: XCTestCase {
                 XCTAssertEqual(confirmed, 1, "\(file.lastPathComponent) at \(60 / every) looks a second")
                 XCTAssertEqual(finished, 1, "\(file.lastPathComponent) at \(60 / every) looks a second")
             }
+        }
+    }
+
+    // MARK: At the rate the camera looks
+
+    /// The saved looks the camera would have had: the next one as soon after the last as the watcher
+    /// asks (`wantsCloseLooks`), or later by up to a whole interval when `late`, as on a warm phone
+    /// (8 Dec 2026: sixty asked for, a median of 35 had)
+    private func playAtTheCameraRate(
+        _ looks: [LiveSwingTrack.Look], waiting: Double, startingAt part: Double, late: Bool, chance: inout Chance
+    ) -> (swings: Int, looks: Int, firstFileFrom: Double?) {
+        var watcher = LiveSwingWatcher(configuration: .camera)
+        var swings = 0
+        var askedFrom: Double?
+        var firstFileFrom: Double?
+        var used = 0
+        var next = (looks.first?.time ?? 0) + part / waiting
+        for look in looks where look.time >= next - 0.002 {
+            used += 1
+            switch watcher.frame(pose: look.pose, timestamp: look.time) {
+            case let .started(from): askedFrom = from
+            case .confirmed:
+                swings += 1
+                firstFileFrom = firstFileFrom ?? askedFrom
+            default: break
+            }
+            let step = 1 / (watcher.wantsCloseLooks ? LiveSwingWatcher.LookRate.close : waiting)
+            next = look.time + step + (late ? Double.random(in: 0 ... 1, using: &chance) * step : 0)
+        }
+        return (swings, used, firstFileFrom)
+    }
+
+    /// The same numbers every run
+    private struct Chance: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var mixed = state
+            mixed = (mixed ^ (mixed >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+            return mixed ^ (mixed >> 31)
+        }
+    }
+
+    /// Few looks while the golfer waits, many in the swing (25 Dec 2026): the 18 range swings of
+    /// 17 Nov and the 51 of 20 Nov are each found once, from four starting points, on time and
+    /// late, and the range session takes less than half the looks. Each file starts at least 0.75 s
+    /// before the takeaway, as at sixty looks a second. Runs on the saved body tracks.
+    func testEverySwingIsFoundAtTheRatesTheCameraLooks() throws {
+        let manager = FileManager.default
+        var expected: [(file: URL, swings: Int)] = ((try? manager.contentsOfDirectory(at: Self.tracks, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.pathExtension == "csv" }.map { ($0, 1) }
+        let session = ["IMG_0216": 13, "IMG_0217": 7, "IMG_0218": 14, "IMG_0219": 8, "IMG_0220": 9]
+        expected += session.map { (Self.reportFolder.appendingPathComponent("tracks-other/\($0.key).csv"), $0.value) }
+        try XCTSkipUnless(expected.count > session.count && expected.allSatisfy { manager.fileExists(atPath: $0.file.path) }, "The saved body tracks are not on this Mac")
+
+        let marks = try loadMarks()
+        var chance = Chance(state: 25)
+        for (file, swings) in expected.sorted(by: { $0.file.path < $1.file.path }) {
+            let looks = LiveSwingTrack.looks(from: try String(contentsOf: file, encoding: .utf8))
+            for waiting in [LiveSwingWatcher.LookRate.waiting, LiveSwingWatcher.LookRate.waitingWarm] {
+                for late in [false, true] {
+                    for part in [0, 0.25, 0.5, 0.75] {
+                        let found = playAtTheCameraRate(looks, waiting: waiting, startingAt: part, late: late, chance: &chance)
+                        XCTAssertEqual(found.swings, swings, "\(file.lastPathComponent), waiting at \(waiting), late \(late), from \(part)")
+                        if let mark = marks[file.deletingPathExtension().lastPathComponent + ".mov"] {
+                            let from = try XCTUnwrap(found.firstFileFrom, file.lastPathComponent)
+                            XCTAssertGreaterThan(mark.takeaway - from, 0.75, "\(file.lastPathComponent): film before the takeaway")
+                        }
+                        if swings > 1 { XCTAssertLessThan(found.looks, looks.count / 2, "\(file.lastPathComponent): few looks between swings") }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The tempo comes about 10 s after a swing (8 Dec 2026: 9 to 15) and "Good one?" about 5. They
+    /// are said unless the golfer is over the next ball. Over the 46 waits of the 20 Nov session, by
+    /// `isInAddress` 5 to 9 tempos were said; by `isOverTheBall` 29 to 38, and none
+    /// runs into the takeaway (a line takes about 2 s; 2.5 with the synthesizer's start).
+    func testTheTempoIsSaidBetweenRangeSwings() throws {
+        var chance = Chance(state: 8)
+        let names = ["IMG_0216", "IMG_0217", "IMG_0218", "IMG_0219", "IMG_0220"]
+        let files = names.map { Self.reportFolder.appendingPathComponent("tracks-other/\($0).csv") }
+        try XCTSkipUnless(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }, "The 20 Nov session's body tracks are not on this Mac")
+        let tracks = try files.map { LiveSwingTrack.looks(from: try String(contentsOf: $0, encoding: .utf8)) }
+
+        for (waiting, late) in [(LiveSwingWatcher.LookRate.waiting, false), (LiveSwingWatcher.LookRate.waiting, true), (LiveSwingWatcher.LookRate.waitingWarm, true)] {
+            var waits = 0
+            var said: [Double: (old: Int, new: Int)] = [:]
+            var closest = Double.infinity
+            var missedAtAddress = 0
+            for looks in tracks {
+                var watcher = LiveSwingWatcher(configuration: .camera)
+                var next = looks[0].time
+                var seen: [(time: Double, address: Bool, over: Bool)] = []
+                var last: Double?
+                var started: (time: Double, takeaway: Double)?
+                for look in looks where look.time >= next - 0.002 {
+                    switch watcher.frame(pose: look.pose, timestamp: look.time) {
+                    case let .started(from): started = (look.time, from + watcher.configuration.leadIn)
+                    case .confirmed:
+                        guard let swing = started else { break }
+                        if let last {
+                            waits += 1
+                            for after in [5.0, 9, 10, 11, 13] {
+                                guard let then = seen.first(where: { $0.time >= last + after }), then.time < swing.takeaway else { continue }
+                                said[after, default: (0, 0)].old += then.address ? 0 : 1
+                                guard !then.over else { continue }
+                                said[after, default: (0, 0)].new += 1
+                                closest = min(closest, swing.takeaway - then.time)
+                            }
+                            // Settled, in the last three seconds before the takeaway
+                            missedAtAddress += seen.filter { $0.time > swing.takeaway - 3 && $0.time < swing.takeaway && $0.address && !$0.over }.count
+                        }
+                        last = swing.time
+                        seen = []
+                    default: break
+                    }
+                    seen.append((look.time, watcher.isInAddress, watcher.isOverTheBall))
+                    let step = 1 / (watcher.wantsCloseLooks ? LiveSwingWatcher.LookRate.close : waiting)
+                    next = look.time + step + (late ? Double.random(in: 0 ... 1, using: &chance) * step : 0)
+                }
+            }
+            print("VOICE at \(waiting) looks, late \(late): \(waits) waits; said before and now " + said.sorted { $0.key < $1.key }
+                .map { "\(Int($0.key)) s: \($0.value.old), \($0.value.new)" }.joined(separator: "; ") + String(format: "; closest to a takeaway %.1f s", closest))
+            XCTAssertEqual(waits, 46)
+            // Measured 25 Dec 2026: 29 to 38 now, 5 to 9 before
+            for after in [9.0, 10, 11] { XCTAssertGreaterThanOrEqual(said[after]?.new ?? 0, 27, "tempos \(after) s after the swing") }
+            XCTAssertGreaterThanOrEqual(said[5]?.new ?? 0, 43, "\"Good one?\" 5 s after the swing")
+            XCTAssertGreaterThan(closest, 2.5, "a line runs into the next swing")
+            XCTAssertLessThanOrEqual(missedAtAddress, 5, "looks at a settled golfer taken as not over the ball")
         }
     }
 
